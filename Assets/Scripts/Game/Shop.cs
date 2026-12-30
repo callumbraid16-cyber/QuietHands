@@ -14,6 +14,7 @@ namespace QuietHands
         public TextMeshPro board;
         /// <summary>The ape statue shows what you are wearing.</summary>
         public GameObject[] statueHats;
+        public GameObject statueLamp;
         /// <summary>Every hat in the fitting room closet. Touching one puts it on for free until you leave the room.</summary>
         public Transform[] tryOn;
         public TextMeshPro[] closetWords;
@@ -63,6 +64,7 @@ namespace QuietHands
                 words[i].text = hat.Name + "\n" + (Wallet.Worn == i + 1 ? "WEARING" : Wallet.Owns(i + 1) ? "TOUCH TO WEAR" : hat.Price + " TOKENS");
                 statueHats[i].SetActive(Wallet.Worn == i + 1);
             }
+            statueLamp.SetActive(Wallet.Worn == 0);
             board.text = "<size=130%>HAT SHOP</size>\nYou have <b>" + Wallet.Tokens + "</b> tokens\n<size=70%>" + (message != "" ? message : "Play rounds to earn more") + "</size>";
             if (PlayerAvatar.Local != null) PlayerAvatar.Local.WearHat(Trying != 0 ? Trying : Wallet.Worn);
             foreach (var t in closetWords) t.text = Trying == 0 ? "TRY ANY HAT ON FOR FREE\n<size=70%>Touch a hat, then look in the mirror</size>" : Wallet.Hats[Trying - 1].Name + "\n<size=70%>" + (Wallet.Owns(Trying) ? "You own this one" : Wallet.Hats[Trying - 1].Price + " tokens in the shop") + "</size>";
@@ -84,8 +86,8 @@ namespace QuietHands
             Fitting(rig);
             for (var i = 0; i < signs.Length; i++)
             {
-                var left = Touches(signs[i], rig.Move.left.position);
-                var touched = left || Touches(signs[i], rig.Move.right.position);
+                var left = Touches(signs[i], rig.TouchPoint(true));
+                var touched = left || Touches(signs[i], rig.TouchPoint(false));
                 if (touched == down[i]) continue;
                 down[i] = touched;
                 faces[i].sharedMaterial = touched ? signDown : signUp;

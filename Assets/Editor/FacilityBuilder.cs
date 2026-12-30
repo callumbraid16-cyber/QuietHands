@@ -100,7 +100,7 @@ namespace QuietHands.EditorTools
                 importer.anisoLevel = 4;
                 importer.mipmapEnabled = true;
                 android.overridden = true;
-                android.maxTextureSize = file.Contains("MonsterSkin") || file.Contains("CrawlerSkin") ? 2048 : 1024;
+                android.maxTextureSize = file.Contains("MonsterSkin") || file.Contains("CrawlerSkin") || file.Contains("Scout") ? 2048 : 1024;
                 android.format = TextureImporterFormat.ASTC_6x6;
                 importer.SetPlatformTextureSettings(android);
                 importer.SaveAndReimport();
@@ -150,13 +150,16 @@ namespace QuietHands.EditorTools
                 ["Night"] = Mat("Night", new Color(.05f, .06f, .09f), null, .1f, .05f),
                 ["Fur"] = Mat("ApeFur", new Color(.36f, .30f, .27f), "Fur", .25f, .12f),
                 ["Hide"] = Mat("ApeHide", new Color(.52f, .42f, .37f), "Hide", .5f, .25f),
+                // The fur texture is only light and dark, so that each player can have a colour of their own.
+                ["ScoutFur"] = Mat("ScoutFur", new Color(.68f, .46f, .28f), "Scout", .25f, .10f),
+                ["ScoutSkin"] = Mat("ScoutSkin", Color.white, "Scout", .5f, .22f),
             };
             mats["Tile"].mainTextureScale = Vector2.one * 1.6f;
             mats["Concrete"].mainTextureScale = Vector2.one * .72f;
             mats["ConcreteLobby"].mainTextureScale = Vector2.one * .72f;
             mats["ConcreteLobbyWall"].mainTextureScale = Vector2.one / .84f;
             mats["ConcreteWall"].mainTextureScale = Vector2.one / .84f; // One pour every 2 m, matching the squares.
-            foreach (var file in new[] { "Assets/Models/Props.fbx", "Assets/Models/Ape.fbx", "Assets/Models/Doors.fbx", "Assets/Models/Festive.fbx" })
+            foreach (var file in new[] { "Assets/Models/Props.fbx", "Assets/Models/Ape.fbx", "Assets/Models/Hands.fbx", "Assets/Models/Scout.fbx", "Assets/Models/Doors.fbx", "Assets/Models/Festive.fbx" })
             {
                 var importer = (ModelImporter)AssetImporter.GetAtPath(file);
                 if (importer.importTangents != ModelImporterTangents.CalculateMikk || !importer.isReadable)
@@ -167,7 +170,7 @@ namespace QuietHands.EditorTools
                     importer.SaveAndReimport();
                 }
             }
-            parts = new[] { "Assets/Models/Props.fbx", "Assets/Models/Ape.fbx", "Assets/Models/Doors.fbx", "Assets/Models/Festive.fbx" }
+            parts = new[] { "Assets/Models/Props.fbx", "Assets/Models/Ape.fbx", "Assets/Models/Hands.fbx", "Assets/Models/Scout.fbx", "Assets/Models/Doors.fbx", "Assets/Models/Festive.fbx" }
                 .SelectMany(AssetDatabase.LoadAllAssetsAtPath).OfType<Mesh>().GroupBy(m => m.name).ToDictionary(g => g.Key, g => g.First());
         }
 
@@ -628,7 +631,7 @@ namespace QuietHands.EditorTools
         public static Material[] MaterialsOf(string part)
         {
             if (materialCache.TryGetValue(part, out var known) && known.All(m => m != null)) return known;
-            foreach (var file in new[] { "Assets/Models/Props.fbx", "Assets/Models/Ape.fbx", "Assets/Models/Doors.fbx", "Assets/Models/Festive.fbx" })
+            foreach (var file in new[] { "Assets/Models/Props.fbx", "Assets/Models/Ape.fbx", "Assets/Models/Hands.fbx", "Assets/Models/Scout.fbx", "Assets/Models/Doors.fbx", "Assets/Models/Festive.fbx" })
             foreach (var r in AssetDatabase.LoadAssetAtPath<GameObject>(file).GetComponentsInChildren<MeshRenderer>())
                 materialCache[r.GetComponent<MeshFilter>().sharedMesh.name] = r.sharedMaterials.Select(m => mats[m.name.Split('.', ' ')[0]]).ToArray();
             return materialCache[part];

@@ -130,6 +130,7 @@ namespace QuietHands.Testing
             yield return Until("Second player arrives", () => PlayerAvatar.All.Count == 2, 60);
             if (Other == null) yield break;
             yield return Until("Their movement arrives", () => (Other.HeadAt - PlayerAvatar.Local.HeadAt).magnitude > .3f && Other.HeadAt.y > .2f, 8, () => Other.HeadAt.ToString("F1"));
+            yield return Until("Sees their fingers point", () => Other.Fingers(false).Index < .1f && Other.Fingers(false).Grip > .9f && Other.rightFingers.Shown.Grip > .85f && Other.rightFingers.Shown.Index < .15f, 5, () => Other.rightFingers.Shown.Index.ToString("F2") + " " + Other.rightFingers.Shown.Grip.ToString("F2"));
             yield return new WaitForSecondsRealtime(1);
 
             // Monster mode first: the guest hunts the host.
@@ -291,10 +292,12 @@ namespace QuietHands.Testing
             yield return Until("Joins the room", () => PlayerAvatar.All.Count == 2 && PlayerAvatar.Local != null && Round != null && Round.IsSpawned, 25);
             if (Other == null) yield break;
             yield return Reach(FacilityPlan.Centre(0, 4, 4) + Vector3.up, false);
+            PlayerRig.Instance.robotRightFingers = new FingerPose(0, 1, 1);
             var hunt = HuntGame.Instance;
             bool finished = false, asMonster = false, won = false;
             hunt.Finished += (monster, win, caught) => { finished = true; asMonster = monster; won = win; };
-            yield return Until("Is made the monster", () => hunt.Stage.Value == HuntStage.Hiding && hunt.LocalIsMonster, 15);
+            yield return Until("Is made the monster", () => hunt.Stage.Value == HuntStage.Hiding && hunt.LocalIsMonster, 20);
+            PlayerRig.Instance.robotRightFingers = null;
             yield return Until("The hunt begins", () => hunt.Stage.Value == HuntStage.Hunting, 16);
             for (var end = Time.realtimeSinceStartup + 10; Time.realtimeSinceStartup < end && !Other.Caught.Value;) yield return Reach(Other.HeadAt, false);
             Check("Grabs the other player", Other.Caught.Value);

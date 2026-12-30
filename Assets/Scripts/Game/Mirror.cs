@@ -76,7 +76,7 @@ namespace QuietHands
                 var look = o.GetComponent<MeshRenderer>();
                 look.sharedMaterials = r.sharedMaterials;
                 look.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                t.Parts.Add((r.transform, o.transform, look, r, System.Array.IndexOf(p.hats, r.gameObject) + 1));
+                t.Parts.Add((r.transform, o.transform, look, r, r.gameObject == p.headLamp ? -1 : System.Array.IndexOf(p.hats, r.gameObject) + 1));
                 if (r.transform == p.head) t.Head = o.transform;
             }
             return t;
@@ -100,7 +100,7 @@ namespace QuietHands
                 to.localRotation = from.rotation;
                 to.localScale = from.lossyScale;
                 // Your own head is hidden from you, but not from the mirror.
-                look.enabled = hat == 0 || hat == p.Hat;
+                look.enabled = hat == 0 || hat == p.Hat || hat < 0 && p.Hat == 0;
             }
         }
     }

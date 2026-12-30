@@ -63,18 +63,20 @@ namespace QuietHands.EditorTools
         {
             var root = new GameObject("PlayerAvatar", typeof(NetworkObject), typeof(PlayerAvatar));
             var a = root.GetComponent<PlayerAvatar>();
-            a.head = Piece("ApeHead", root.transform).transform;
-            var eyes = Piece("ApeEyes", a.head);
-            a.torso = Piece("ApeTorso", root.transform).transform;
-            a.rightHand = Piece("ApeHand", root.transform, "RightHand").transform;
-            a.leftHand = Piece("ApeHand", root.transform, "LeftHand").transform;
+            a.head = Piece("ScoutHead", root.transform).transform;
+            a.headLamp = Piece("ScoutLamp", a.head);
+            a.torso = Piece("ScoutTorso", root.transform).transform;
+            a.rightHand = Piece("ApeFingerHand", root.transform, "RightHand").transform;
+            a.leftHand = Piece("ApeFingerHand", root.transform, "LeftHand").transform;
             a.leftHand.localScale = new Vector3(-1, 1, 1);
+            a.leftFingers = a.leftHand.gameObject.AddComponent<ApeFingers>();
+            a.rightFingers = a.rightHand.gameObject.AddComponent<ApeFingers>();
             Transform Limb(string part, string name) => Piece(part, root.transform, name).transform;
-            a.leftUpper = Limb("ApeUpperArm", "LeftUpperArm");
-            a.rightUpper = Limb("ApeUpperArm", "RightUpperArm");
-            a.leftFore = Limb("ApeForearm", "LeftForearm");
-            a.rightFore = Limb("ApeForearm", "RightForearm");
-            a.tinted = root.GetComponentsInChildren<Renderer>().Where(r => r.gameObject != eyes).ToArray();
+            a.leftUpper = Limb("ScoutUpperArm", "LeftUpperArm");
+            a.rightUpper = Limb("ScoutUpperArm", "RightUpperArm");
+            a.leftFore = Limb("ScoutForearm", "LeftForearm");
+            a.rightFore = Limb("ScoutForearm", "RightForearm");
+            a.tinted = root.GetComponentsInChildren<Renderer>().Where(r => r.sharedMaterials.Any(m => m.name == PlayerAvatar.FurName)).ToArray();
             a.hats = Hats(a.head);
             a.hiddenFromSelf = new[] { a.head.gameObject, a.torso.gameObject, a.leftUpper.gameObject, a.rightUpper.gameObject };
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, AvatarPath);
@@ -82,7 +84,19 @@ namespace QuietHands.EditorTools
             return prefab;
         }
 
-        static GameObject[] Hats(Transform head) => Wallet.Hats.Select(h => { var o = Piece(h.Part, head); o.SetActive(false); return o; }).ToArray();
+        /// <summary>Where each hat sits on the gorilla: up and forward, in metres.</summary>
+        static readonly Dictionary<string, Vector3> Seat = new Dictionary<string, Vector3>
+        {
+            ["HatHard"] = new Vector3(0, .032f, 0), ["HatBeanie"] = new Vector3(0, .040f, -.004f), ["HatViking"] = new Vector3(0, .046f, 0), ["HatAntlers"] = new Vector3(0, -.006f, -.012f), ["HatParty"] = new Vector3(0, -.012f, 0)
+        };
+
+        static GameObject[] Hats(Transform head) => Wallet.Hats.Select(h =>
+        {
+            var o = Piece(h.Part, head);
+            if (Seat.TryGetValue(h.Part, out var at)) o.transform.localPosition = at;
+            o.SetActive(false);
+            return o;
+        }).ToArray();
 
         static TMPro.TextMeshPro Words(string text, Transform parent, Vector3 at, float width, float height, float size)
         {
@@ -156,17 +170,18 @@ namespace QuietHands.EditorTools
                 agent.areaMask = 1;
                 agent.enabled = false;
                 var b = root.GetComponent<PreyBot>();
-                b.head = Piece("ApeHead", root.transform).transform;
-                Piece("ApeEyes", b.head);
-                Piece(new[] { "HatSanta", "HatAntlers", "HatParty", "HatTop" }[i], b.head);
-                b.torso = Piece("ApeTorso", root.transform).transform;
-                b.rightHand = Piece("ApeHand", root.transform, "RightHand").transform;
-                b.leftHand = Piece("ApeHand", root.transform, "LeftHand").transform;
+                b.head = Piece("ScoutHead", root.transform).transform;
+                var hatName = new[] { "HatSanta", "HatAntlers", "HatParty", "HatTop" }[i];
+                if (Seat.TryGetValue(hatName, out var seat)) Piece(hatName, b.head).transform.localPosition = seat;
+                else Piece(hatName, b.head);
+                b.torso = Piece("ScoutTorso", root.transform).transform;
+                b.rightHand = Piece("ApeFingerHand", root.transform, "RightHand").transform;
+                b.leftHand = Piece("ApeFingerHand", root.transform, "LeftHand").transform;
                 b.leftHand.localScale = new Vector3(-1, 1, 1);
-                b.leftUpper = Piece("ApeUpperArm", root.transform, "LeftUpperArm").transform;
-                b.rightUpper = Piece("ApeUpperArm", root.transform, "RightUpperArm").transform;
-                b.leftFore = Piece("ApeForearm", root.transform, "LeftForearm").transform;
-                b.rightFore = Piece("ApeForearm", root.transform, "RightForearm").transform;
+                b.leftUpper = Piece("ScoutUpperArm", root.transform, "LeftUpperArm").transform;
+                b.rightUpper = Piece("ScoutUpperArm", root.transform, "RightUpperArm").transform;
+                b.leftFore = Piece("ScoutForearm", root.transform, "LeftForearm").transform;
+                b.rightFore = Piece("ScoutForearm", root.transform, "RightForearm").transform;
                 foreach (var r in root.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 return b;
             }).ToArray();
@@ -214,14 +229,14 @@ namespace QuietHands.EditorTools
             solid.center = new Vector3(0, .5f, 0);
             solid.size = new Vector3(.9f, 1, .9f);
             Transform Bit(string part, Vector3 at) { var o = Piece(part, statue).transform; o.localPosition = at; return o; }
-            var head = Bit("ApeHead", new Vector3(0, .98f, 0));
-            Piece("ApeEyes", head);
-            var torso = Bit("ApeTorso", new Vector3(0, .815f, -.05f));
-            var right = Bit("ApeHand", new Vector3(.26f, .26f, .18f));
-            var left = Bit("ApeHand", new Vector3(-.26f, .26f, .18f));
+            var head = Bit("ScoutHead", new Vector3(0, .98f, 0));
+            shop.statueLamp = Piece("ScoutLamp", head);
+            var torso = Bit("ScoutTorso", new Vector3(0, .815f, -.05f));
+            var right = Bit("ApeFingerHand", new Vector3(.26f, .26f, .18f));
+            var left = Bit("ApeFingerHand", new Vector3(-.26f, .26f, .18f));
             left.localScale = new Vector3(-1, 1, 1);
-            PlayerAvatar.Arm(torso, Bit("ApeUpperArm", Vector3.zero), Bit("ApeForearm", Vector3.zero), left, -1);
-            PlayerAvatar.Arm(torso, Bit("ApeUpperArm", Vector3.zero), Bit("ApeForearm", Vector3.zero), right, 1);
+            PlayerAvatar.Arm(torso, Bit("ScoutUpperArm", Vector3.zero), Bit("ScoutForearm", Vector3.zero), left, -1);
+            PlayerAvatar.Arm(torso, Bit("ScoutUpperArm", Vector3.zero), Bit("ScoutForearm", Vector3.zero), right, 1);
             shop.statueHats = Hats(head);
             Closet(shop);
             foreach (var r in shop.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

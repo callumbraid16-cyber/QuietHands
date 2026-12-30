@@ -20,6 +20,9 @@ Clear some space around you first. You will swing your arms a lot.
 | Hold grip | Pick up and carry a fuse, the keycard or a bottle |
 | Let go of grip | Drop or throw it (the monster may hear) |
 | Throw a bottle | It smashes loudly and draws the monster to that spot, even during a chase |
+| Pull the trigger, or lift your finger off it | Bend or straighten your first finger |
+| Squeeze grip | Close your other three fingers |
+| Rest your thumb on the stick or buttons, or lift it | Fold your thumb in, or stick it out |
 | Press A (right controller) | Turn your head torch on or off |
 | Touch a button with your hand | Use the menu |
 | Poke the keys on the lobby computer | Type a room code, join, or host a room |
@@ -78,12 +81,13 @@ Everyone needs the same version of the game and an internet connection. Use the 
 2. Everyone else types the code and presses **JOIN**. **DEL** removes one character and **CLEAR** removes them all.
 3. **PLAY SOLO** leaves the room.
 
-Lift your hand off the keys between presses. The wall menu can also create and join rooms.
+Point your finger to press keys with the tip. Lift your hand off the keys between presses. The wall menu can also create and join rooms.
 
 If you build the game yourself from the project files, first link your own free Unity project in **Edit > Project Settings > Services** and turn on **Relay** for it.
 
 ## Good to know
 
+- You are an orange gorilla with a head lamp. Friends who join get other fur colours, and a hat takes the place of the lamp.
 - After each round, the lobby shows how long you lasted. Your best escape time is saved on your headset.
 - If you join while a round is running, you watch until the next one.
 - If the headset cannot keep up, the game slowly lowers sharpness and torch shadows to stay smooth.

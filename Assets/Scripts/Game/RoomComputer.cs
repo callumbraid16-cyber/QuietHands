@@ -137,8 +137,8 @@ namespace QuietHands
             if (Time.unscaledTime > redrawAt) Redraw();
             var rig = PlayerRig.Instance;
             if (rig == null) return;
-            Poke(0, rig.Move.left.position);
-            Poke(1, rig.Move.right.position);
+            Poke(0, rig.TouchPoint(true));
+            Poke(1, rig.TouchPoint(false));
         }
 
         /// <summary>One press per poke: the hand must lift off the keys before it can press again.</summary>

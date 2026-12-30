@@ -6,6 +6,7 @@ namespace QuietHands
     public enum ItemKind { Fuse, Keycard, Bottle }
 
     /// <summary>Something a player can hold by gripping. The host decides who holds it.</summary>
+    [DefaultExecutionOrder(100)]
     public class CarryItem : NetworkBehaviour
     {
         public ItemKind kind;
@@ -70,13 +71,29 @@ namespace QuietHands
         {
             if (!IsSpawned || !available.Value) return;
             if (IsServer) HostUpdate();
+        }
+
+        /// <summary>After the hands have moved, so that a held thing never trails behind them.</summary>
+        void LateUpdate()
+        {
+            if (!IsSpawned || !available.Value) return;
             var h = Held ? Holder() : null;
             if (h != null)
             {
                 var hand = h.Hand(inLeft.Value);
-                transform.SetPositionAndRotation(hand.position + hand.forward * .06f, hand.rotation);
+                var flat = kind == ItemKind.Keycard;
+                h.Hold(inLeft.Value, flat);
+                InHand(hand, inLeft.Value, flat, out var at, out var turn);
+                transform.SetPositionAndRotation(at, turn);
             }
             else if (!IsServer) transform.position = Vector3.Lerp(transform.position, rest.Value, 1 - Mathf.Exp(-14 * Time.deltaTime));
+        }
+
+        /// <summary>In the crook of the fingers, under the palm. Tall things stand up towards the thumb, and a card lies flat.</summary>
+        public static void InHand(Transform hand, bool left, bool flat, out Vector3 at, out Quaternion turn)
+        {
+            at = hand.position + hand.rotation * (flat ? new Vector3(0, -.030f, .085f) : new Vector3(0, -.058f, .052f));
+            turn = flat ? hand.rotation * Quaternion.Euler(90, 0, 0) : Quaternion.LookRotation(hand.forward, hand.rotation * (left ? Vector3.right : Vector3.left));
         }
 
         void HostUpdate()

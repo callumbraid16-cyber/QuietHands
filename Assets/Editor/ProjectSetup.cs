@@ -74,8 +74,8 @@ namespace QuietHands.EditorTools
         {
             PlayerSettings.companyName = "Quiet Hands";
             PlayerSettings.productName = "Quiet Hands";
-            PlayerSettings.bundleVersion = "1.8.0";
-            PlayerSettings.Android.bundleVersionCode = 9;
+            PlayerSettings.bundleVersion = "1.9.0";
+            PlayerSettings.Android.bundleVersionCode = 10;
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Textures/Icon.png");
             if (icon != null) PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Unknown, new[] { icon });
             PlayerSettings.colorSpace = ColorSpace.Linear;

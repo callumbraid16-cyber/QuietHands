@@ -2,9 +2,12 @@
 
 A VR horror game for Meta Quest, for 1 to 8 apes. You run, jump and climb by pushing off the floors and walls with your hands, in an abandoned underground base that is not empty.
 
+![The gorilla players, in all 8 colours](docs/gorillas.png)
+
 - **Two monsters.** One is almost blind and hunts by sound. The other is deaf and hunts by movement.
 - **A full round.** Find 3 fuses, restart the generator, find the keycard and escape together.
 - **Be the Monster.** One player hunts the others on 3 separate maps.
+- **Moving fingers.** Point, grab and wave with your controllers, and friends see it.
 - **Hat shop.** 12 hats, a fitting room and a mirror. Tokens are earned by playing, and there is no real money.
 
 ## Download and play

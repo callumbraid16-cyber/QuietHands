@@ -171,6 +171,8 @@ namespace QuietHands.Testing
             if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
             errors++;
             if (errors <= 8) report.AppendLine("ERROR " + text + " | " + stack.Split('\n').FirstOrDefault(l => l.Contains("QuietHands")));
+            // An error in the robot itself ends its script, so there is nothing left to wait for.
+            if (type == LogType.Exception && stack.Contains("QuietHands.Testing.RoundBot+<")) Finish();
         }
 
         void Check(string what, bool ok, string detail = "")
@@ -250,7 +252,7 @@ namespace QuietHands.Testing
             Check("A hat that costs too much is refused", Wallet.Tokens == 60 && !Wallet.Owns(6));
             yield return Tap(2);
             Check("A hat can be bought", Wallet.Tokens == 10 && Wallet.Owns(2) && Wallet.Worn == 2, Wallet.Tokens + " tokens left");
-            Check("The ape and the statue wear it", PlayerAvatar.Local.Hat == 2 && shop.statueHats[1].activeSelf);
+            Check("The ape and the statue wear it", PlayerAvatar.Local.Hat == 2 && shop.statueHats[1].activeSelf && !shop.statueLamp.activeSelf && !PlayerAvatar.Local.headLamp.activeSelf);
             Stand(FacilityPlan.Centre(0, 11f, -3.2f), 75);
             rig.rightHand.position = rig.leftHand.position = rig.head.position + new Vector3(0, -.8f, 0);
             yield return new WaitForSeconds(.4f);
@@ -263,6 +265,64 @@ namespace QuietHands.Testing
             Stand(FacilityPlan.Centre(0, 3, 3));
         }
 
+        /// <summary>Bends the fingers, first directly and then with a pretend Quest controller.</summary>
+        IEnumerator Fingers()
+        {
+            var me = PlayerAvatar.Local;
+            Stand(FacilityPlan.Centre(0, 25.1f, -2.8f));
+            float Reaches(System.Func<Vector3, bool> which) => me.rightHand.GetComponent<MeshFilter>().sharedMesh.vertices.Where(which).Max(v => v.z);
+            bool Index(Vector3 v) => v.x < -.040f && v.x > -.066f && v.y > -.035f;
+            bool Little(Vector3 v) => v.x > .036f && v.y > -.035f;
+            rig.robotRightFingers = new FingerPose(0, 0, 0);
+            yield return new WaitForSeconds(.4f);
+            float index = Reaches(Index), little = Reaches(Little);
+            rig.robotRightFingers = new FingerPose(0, 1, 1);
+            yield return new WaitForSeconds(.4f);
+            Check("Pointing keeps the first finger straight and folds the little one", Reaches(Index) > index - .02f && Reaches(Little) < little - .03f, "little finger " + (Reaches(Little) - little).ToString("F3"));
+            var tip = rig.TouchPoint(false) - rig.Move.right.position;
+            Check("A pointing finger presses with its tip", tip.magnitude > .11f && tip.magnitude < .17f, tip.ToString("F2"));
+            rig.robotRightFingers = null;
+
+            // A stand-in with the names and types of the Quest Touch controller.
+            string Part(string name, string kind) => "{\"name\":\"" + name + "\",\"layout\":\"" + kind + "\"}";
+            UnityEngine.InputSystem.InputSystem.RegisterLayout("{\"name\":\"PretendTouch\",\"extend\":\"XRController\",\"controls\":[" + string.Join(",",
+                Part("trigger", "Axis"), Part("grip", "Axis"), Part("triggerTouched", "Button"), Part("thumbstickTouched", "Button"), Part("primaryTouched", "Button"), Part("secondaryTouched", "Button"), Part("thumbrestTouched", "Button"), Part("primaryButton", "Button")) + "]}");
+            var pad = UnityEngine.InputSystem.InputSystem.AddDevice("PretendTouch");
+            UnityEngine.InputSystem.InputSystem.SetDeviceUsage(pad, UnityEngine.InputSystem.CommonUsages.RightHand);
+            void Press(string control, float value)
+            {
+                using (UnityEngine.InputSystem.LowLevel.StateEvent.From(pad, out var change))
+                {
+                    UnityEngine.InputSystem.InputControlExtensions.WriteValueIntoEvent((UnityEngine.InputSystem.InputControl<float>)pad[control], value, change);
+                    UnityEngine.InputSystem.InputSystem.QueueEvent(change);
+                }
+                UnityEngine.InputSystem.InputSystem.Update();
+            }
+            rig.Move.Frozen = true;
+            rig.robot = false;
+            yield return new WaitForSeconds(.4f);
+            var f = rig.Fingers(false);
+            Check("Controller: nothing touched opens the hand", f.Index < .1f && f.Grip < .2f && f.Thumb < .1f, Say(f));
+            Press("triggerTouched", 1); Press("thumbstickTouched", 1);
+            yield return new WaitForSeconds(.4f);
+            f = rig.Fingers(false);
+            Check("Controller: resting fingers bend a little", f.Index > .15f && f.Index < .4f && f.Thumb > .6f, Say(f));
+            Press("trigger", 1);
+            yield return new WaitForSeconds(.4f);
+            f = rig.Fingers(false);
+            Check("Controller: the trigger closes only the first finger", f.Index > .9f && f.Grip < .2f, Say(f));
+            Press("trigger", 0); Press("triggerTouched", 0); Press("grip", 1);
+            yield return new WaitForSeconds(.4f);
+            f = rig.Fingers(false);
+            Check("Controller: the grip closes the other three", f.Index < .1f && f.Grip > .9f && rig.RightGrip, Say(f));
+            Check("Controller: the other hand is not affected", rig.Fingers(true).Grip < .2f, Say(rig.Fingers(true)));
+            UnityEngine.InputSystem.InputSystem.RemoveDevice(pad);
+            rig.robot = true;
+            yield return new WaitForSeconds(.3f);
+        }
+
+        static string Say(FingerPose f) => f.Index.ToString("F2") + " " + f.Grip.ToString("F2") + " " + f.Thumb.ToString("F2");
+
         /// <summary>Tries on a hat that is not owned, looks in the mirror, and walks out without it.</summary>
         IEnumerator Closet(Shop shop)
         {
@@ -273,7 +333,10 @@ namespace QuietHands.Testing
                 rig.leftHand.position = rig.head.position + new Vector3(-.35f, -.35f, .3f);
                 rig.rightHand.position = rig.head.position + new Vector3(.35f, -.15f, .35f);
             }
+            yield return Fingers();
             Face();
+            rig.robotRightFingers = new FingerPose(0, 1, .75f);
+            rig.robotLeftFingers = new FingerPose(1, 1, 0);
             yield return new WaitForSeconds(.4f);
             var twin = Mirror.Instance.Reflection(me);
             var want = new Vector3(me.HeadAt.x, me.HeadAt.y, 2 * FacilityPlan.MirrorZ - me.HeadAt.z);
@@ -286,6 +349,7 @@ namespace QuietHands.Testing
             Check("The mirror shows the hat", Mirror.Instance.ReflectedHat(me) == 9, "hat " + Mirror.Instance.ReflectedHat(me));
             ScreenCapture.CaptureScreenshot("Logs/renders/mirror.png");
             yield return new WaitForSeconds(.3f);
+            rig.robotRightFingers = rig.robotLeftFingers = null;
             Stand(FacilityPlan.Centre(0, 25.2f, -2.5f), 90);
             yield return new WaitForSeconds(.3f);
             ScreenCapture.CaptureScreenshot("Logs/renders/closet.png");

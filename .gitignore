@@ -36,3 +36,6 @@
 # Made by the map builder, and too big for GitHub
 /Assets/Models/FacilityMeshes.asset
 /Assets/Models/FacilityMeshes.asset.meta
+
+# Big, and made again by Tools/gorilla.ps1
+/Tools/blend/gorillas.blend

@@ -221,8 +221,8 @@ namespace QuietHands
             foreach (var b in buttons.ToArray())
             {
                 if (b.Body == null) continue;
-                var touchLeft = Touches(b, rig.Move.left.position);
-                var touchRight = Touches(b, rig.Move.right.position);
+                var touchLeft = Touches(b, rig.TouchPoint(true));
+                var touchRight = Touches(b, rig.TouchPoint(false));
                 var down = touchLeft || touchRight;
                 if (down && !b.Down)
                 {

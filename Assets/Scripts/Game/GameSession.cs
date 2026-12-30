@@ -46,6 +46,8 @@ namespace QuietHands
             DontDestroyOnLoad(gameObject);
             Application.runInBackground = true;
             net.NetworkConfig.ConnectionApproval = true;
+            // Raise this whenever what players send each other changes, so that different versions do not mix.
+            net.NetworkConfig.ProtocolVersion = 9;
             net.ConnectionApprovalCallback = Approve;
             net.OnClientDisconnectCallback += Dropped;
         }

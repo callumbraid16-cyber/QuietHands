@@ -10,6 +10,8 @@ namespace QuietHands
         public Vector3 Head, Left, Right;
         public Quaternion HeadRot, LeftRot, RightRot;
         public byte Grips;
+        /// <summary>Both hands' fingers, packed. See FingerPose.</summary>
+        public uint Fingers;
 
         public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter
         {
@@ -20,9 +22,10 @@ namespace QuietHands
             s.SerializeValue(ref LeftRot);
             s.SerializeValue(ref RightRot);
             s.SerializeValue(ref Grips);
+            s.SerializeValue(ref Fingers);
         }
 
-        public bool Equals(ApePose o) => Head == o.Head && Left == o.Left && Right == o.Right && HeadRot == o.HeadRot && LeftRot == o.LeftRot && RightRot == o.RightRot && Grips == o.Grips;
+        public bool Equals(ApePose o) => Head == o.Head && Left == o.Left && Right == o.Right && HeadRot == o.HeadRot && LeftRot == o.LeftRot && RightRot == o.RightRot && Grips == o.Grips && Fingers == o.Fingers;
     }
 
     /// <summary>One player's ape, as everybody sees it.</summary>
@@ -32,8 +35,12 @@ namespace QuietHands
         public static readonly List<PlayerAvatar> All = new List<PlayerAvatar>();
 
         public Transform head, torso, leftHand, rightHand, leftUpper, rightUpper, leftFore, rightFore;
+        public ApeFingers leftFingers, rightFingers;
         public Renderer[] tinted;
         public GameObject[] hiddenFromSelf, hats;
+        /// <summary>Taken off to make room for a hat.</summary>
+        public GameObject headLamp;
+        public const string FurName = "ScoutFur";
 
         readonly NetworkVariable<ApePose> pose = new NetworkVariable<ApePose>(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         public readonly NetworkVariable<bool> Caught = new NetworkVariable<bool>();
@@ -52,18 +59,39 @@ namespace QuietHands
         /// <summary>Hides the ape while the monster is drawn in its place.</summary>
         public void Disguise(bool on) { disguised = on; Show(!Caught.Value); }
 
-        void ShowHat() { for (var i = 0; i < hats.Length; i++) hats[i].SetActive(hat.Value == i + 1); }
-
-        static readonly Color[] Colours =
+        void ShowHat()
         {
-            new Color(1, 1, 1), new Color(1.5f, .75f, .5f), new Color(.6f, .8f, 1.3f), new Color(.7f, 1.2f, .7f),
-            new Color(1.4f, 1.2f, .6f), new Color(1.1f, .65f, 1.2f), new Color(.45f, .45f, .5f), new Color(1.5f, 1.45f, 1.4f)
+            for (var i = 0; i < hats.Length; i++) hats[i].SetActive(hat.Value == i + 1);
+            headLamp.SetActive(hat.Value == 0);
+        }
+
+        /// <summary>The fur of each player in the room. The first is the orange one.</summary>
+        public static readonly Color[] Colours =
+        {
+            new Color(.68f, .46f, .28f), new Color(.27f, .25f, .26f), new Color(.27f, .42f, .66f), new Color(.34f, .52f, .28f),
+            new Color(.84f, .70f, .28f), new Color(.52f, .33f, .62f), new Color(.54f, .55f, .58f), new Color(.90f, .87f, .80f)
         };
 
         public Vector3 HeadAt => pose.Value.Head;
         public Vector3 HandAt(bool left) => left ? pose.Value.Left : pose.Value.Right;
         public Quaternion HandTurn(bool left) => left ? pose.Value.LeftRot : pose.Value.RightRot;
         public bool Grip(bool left) => (pose.Value.Grips & (left ? 1 : 2)) != 0;
+        /// <summary>How this player is holding their fingers.</summary>
+        public FingerPose Fingers(bool left) => FingerPose.Unpack(left ? pose.Value.Fingers : pose.Value.Fingers >> 15);
+
+        readonly int[] holding = { -9, -9 };
+        readonly bool[] thin = new bool[2];
+        /// <summary>Called every frame by the thing in this hand, so that the fingers close round it and not through it.</summary>
+        public void Hold(bool left, bool flat) { holding[left ? 0 : 1] = Time.frameCount; thin[left ? 0 : 1] = flat; }
+
+        void Bend(ApeFingers hand, bool left, float k)
+        {
+            var i = left ? 0 : 1;
+            var want = Fingers(left);
+            if (Time.frameCount - holding[i] <= 1) want = thin[i] ? new FingerPose(.62f, .62f, .9f) : new FingerPose(.50f, .56f, .55f);
+            hand.Show(IsOwner && Time.frameCount - holding[i] > 1 ? want : FingerPose.Ease(hand.Shown, want, IsOwner ? Mathf.Max(k, 1 - Mathf.Exp(-20 * Time.deltaTime)) * .6f : k));
+        }
+
         public Transform Hand(bool left) => left ? leftHand : rightHand;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -107,8 +135,9 @@ namespace QuietHands
             foreach (var r in tinted)
                 for (var i = 0; i < r.sharedMaterials.Length; i++)
                 {
+                    if (r.sharedMaterials[i].name != FurName) continue;
                     r.GetPropertyBlock(block, i);
-                    block.SetColor("_BaseColor", r.sharedMaterials[i].GetColor("_BaseColor") * Colours[colour.Value]);
+                    block.SetColor("_BaseColor", Colours[colour.Value]);
                     r.SetPropertyBlock(block, i);
                 }
         }
@@ -125,9 +154,10 @@ namespace QuietHands
             pose.Value = new ApePose
             {
                 Head = rig.head.position, HeadRot = rig.head.rotation,
-                Left = rig.Move.left.position, LeftRot = rig.leftHand.rotation,
-                Right = rig.Move.right.position, RightRot = rig.rightHand.rotation,
-                Grips = (byte)((rig.LeftGrip ? 1 : 0) | (rig.RightGrip ? 2 : 0))
+                Left = rig.Move.left.position, LeftRot = rig.HandTurn(true),
+                Right = rig.Move.right.position, RightRot = rig.HandTurn(false),
+                Grips = (byte)((rig.LeftGrip ? 1 : 0) | (rig.RightGrip ? 2 : 0)),
+                Fingers = rig.Fingers(true).Pack() | rig.Fingers(false).Pack() << 15
             };
         }
 
@@ -141,6 +171,8 @@ namespace QuietHands
             Ease(head, p.Head, p.HeadRot, k);
             Ease(leftHand, p.Left, p.LeftRot, k);
             Ease(rightHand, p.Right, p.RightRot, k);
+            Bend(leftFingers, true, k);
+            Bend(rightFingers, false, k);
 
             var forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
             if (forward.sqrMagnitude > .01f) torso.rotation = Quaternion.Slerp(torso.rotation, Quaternion.LookRotation(forward), IsOwner ? 1 : k * .5f);
