@@ -180,7 +180,15 @@ namespace QuietHands.EditorTools
                     Func<float, Vector3> reach = t => t < 0.8f ? V(-x, Mathf.Lerp(0.65f, 1.35f, t / 0.8f), 0.30f) : V(-x, 1.35f, Mathf.Lerp(0.30f, 0.62f, (t - 0.8f) / 0.2f));
                     lab.Move(0.3f, leftTurn ? pull : reach, leftTurn ? reach : pull);
                 }
-                Check("Hand over hand climbs a wall", lab.At.y - start > 2f, "climbed " + (lab.At.y - start).ToString("F2") + " m in 2.4 s");
+                var top = lab.At.y;
+                // Pull the hands gently off the wall: they must let go and not drag the body after them.
+                Func<float, Vector3> off(float x) => t => V(x, 1f, Mathf.Lerp(.62f, .36f, t));
+                lab.Move(.1f, t => V(-.22f, 1f, .62f), t => V(.22f, 1f, .62f));
+                var held = lab.At.z;
+                var pulled = 0f;
+                lab.Move(.4f, off(-.22f), off(.22f), () => pulled = Mathf.Max(pulled, lab.At.z - held));
+                Check("Hands come off a wall without sticking", pulled < .03f && !lab.Ape.AnyHandPlanted, "pulled " + pulled.ToString("F3") + " m");
+                Check("Hand over hand climbs a wall", top - start > 2f, "climbed " + (top - start).ToString("F2") + " m in 2.4 s");
             }
         }
 

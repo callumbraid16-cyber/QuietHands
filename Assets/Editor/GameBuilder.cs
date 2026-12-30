@@ -152,6 +152,11 @@ namespace QuietHands.EditorTools
             board.SetPositionAndRotation(FacilityPlan.Centre(0, 5.2f, -6.47f) + Vector3.up * 1.62f, Quaternion.Euler(0, 180, 0));
             Plate("Back", board, Vector3.zero, new Vector3(1.15f, .42f, .03f), Unlit("MenuPlate", new Color(.035f, .04f, .04f)));
             hunt.mapText = Words("", board, new Vector3(0, 0, .02f), 1.1f, .4f, .75f);
+            hunt.kindButton = Knob("KindButton", 6.4f, "Green");
+            var kinds = new GameObject("KindBoard").transform;
+            kinds.SetPositionAndRotation(FacilityPlan.Centre(0, 6.4f, -6.47f) + Vector3.up * 1.62f, Quaternion.Euler(0, 180, 0));
+            Plate("Back", kinds, Vector3.zero, new Vector3(1.15f, .42f, .03f), Unlit("MenuPlate", new Color(.035f, .04f, .04f)));
+            hunt.kindText = Words("", kinds, new Vector3(0, 0, .02f), 1.1f, .4f, .75f);
 
             const string path = "Assets/Materials/NoisePing.mat";
             var ping = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -593,6 +598,9 @@ namespace QuietHands.EditorTools
             }
             round.shaftGrates = grates.ToArray();
             round.lamps = Object.FindObjectsOfType<Light>().Where(l => l.transform.parent != null && l.transform.parent.name == "LampCage").OrderBy(l => l.transform.position.x * 100 + l.transform.position.z).ToArray();
+            var closets = GameObject.Find("Facility").GetComponentsInChildren<Transform>().Where(t => t.name == "Locker").ToArray();
+            round.lockers = closets.Select(t => t.position + t.forward * .82f).ToArray();
+            round.lockerMiddles = closets.Select(t => t.position).ToArray();
             round.lampMaterial = FacilityBuilder.MaterialNamed("Lamp");
             round.navMesh = AssetDatabase.LoadAssetAtPath<NavMeshData>("Assets/Models/FacilityNavMesh.asset");
 

@@ -377,6 +377,17 @@ namespace QuietHands.Testing
                     yield return Reach(FacilityPlan.Centre(0, 4, -4) + Vector3.up, false);
                 }
                 Check("The map button picks " + name, hunt.Map.Value == map && hunt.mapText.text.Contains(name));
+                // The last map is played as the other monster.
+                if (map == 2)
+                {
+                    yield return Reach(hunt.kindButton.position, false);
+                    yield return Reach(FacilityPlan.Centre(0, 4, -4) + Vector3.up, false);
+                    Check("The green button picks the Crawler", hunt.Kind.Value == 1 && hunt.kindText.text.Contains("CRAWLER"));
+                    Stand(FacilityPlan.Centre(0, 5.2f, -5.2f), 0);
+                    yield return new WaitForSeconds(.3f);
+                    ScreenCapture.CaptureScreenshot("Logs/renders/monster-buttons.png");
+                    yield return new WaitForSeconds(.2f);
+                }
                 yield return Reach(hunt.monsterButton.position, false);
                 yield return Until(() => hunt.Stage.Value == HuntStage.Hiding, 2);
                 yield return new WaitForSeconds(1);
@@ -404,6 +415,7 @@ namespace QuietHands.Testing
                 yield return new WaitForSeconds(2.5f);
                 Check(name + ": an ape runs when it is found", ran && Vector3.Distance(at, bot.HeadAt) > 1.5f, Vector3.Distance(at, bot.HeadAt).ToString("F1") + " m");
                 Check(name + ": its noise glows for the monster", hunt.PingsSeen > pings, (hunt.PingsSeen - pings) + " glows");
+                yield return Powers(hunt, name);
                 if (map == 1)
                 {
                     hunt.SkipTime();
@@ -426,8 +438,45 @@ namespace QuietHands.Testing
                 yield return new WaitForSeconds(.3f);
                 Check(name + ": back to the lobby with a normal view", hunt.Stage.Value == HuntStage.Off && FacilityPlan.Safe(rig.head.position) && rig.torch.range > 12 && hunt.Drawn == -1 && hunt.main.pieces.All(r => r.enabled) && !rig.Move.Frozen && !hunt.bots.Any(b => b.Playing));
             }
+            hunt.Kind.Value = 0;
             Check("Playing earns tokens", mostCaught == 4 && owed >= 120 && Wallet.Tokens == mine[0] + owed, (Wallet.Tokens - mine[0]) + " tokens");
             Wallet.Restore(mine);
+        }
+
+        /// <summary>The lunge must throw the player forward, and the screech must show everyone nearby.</summary>
+        IEnumerator Powers(HuntGame hunt, string name)
+        {
+            var spot = HuntGame.Spots(hunt.Map.Value).OrderByDescending(s => Enumerable.Range(0, 8).Max(i => Physics.SphereCast(s + Vector3.up * .9f, .25f, Quaternion.Euler(0, i * 45, 0) * Vector3.forward, out var h, 12) ? h.distance : 12)).First();
+            var way = Enumerable.Range(0, 8).Select(i => i * 45f).OrderByDescending(a => Physics.SphereCast(spot + Vector3.up * .9f, .25f, Quaternion.Euler(0, a, 0) * Vector3.forward, out var h, 12) ? h.distance : 12).First();
+            Stand(spot + Vector3.up * .05f, way);
+            rig.leftHand.localPosition = new Vector3(-.25f, .6f, .25f);
+            rig.rightHand.localPosition = new Vector3(.25f, .6f, .25f);
+            rig.Move.Frozen = false;
+            yield return new WaitForSeconds(.3f);
+            var from = rig.head.position;
+            rig.robotRightTrigger = true;
+            yield return null;
+            yield return null;
+            rig.robotRightTrigger = false;
+            yield return new WaitForSeconds(.6f);
+            var far = Vector3.ProjectOnPlane(rig.head.position - from, Vector3.up).magnitude;
+            Check(name + ": the lunge throws you forward", far > 2 && far < 7, far.ToString("F1") + " m");
+            var lunges = hunt.Lunges;
+            rig.robotRightTrigger = true;
+            yield return null;
+            yield return null;
+            rig.robotRightTrigger = false;
+            Check(name + ": the lunge needs a rest", hunt.Lunges == lunges);
+
+            var near = hunt.bots.Where(b => b.Playing).OrderBy(b => Vector3.Distance(b.HeadAt, rig.head.position)).First();
+            Stand(near.transform.position + Vector3.back * .9f);
+            var pings = hunt.PingsSeen;
+            rig.robotLeftTrigger = true;
+            yield return new WaitForSeconds(.4f);
+            rig.robotLeftTrigger = false;
+            Check(name + ": a screech shows everyone nearby", hunt.PingsSeen > pings, (hunt.PingsSeen - pings) + " glows");
+            ScreenCapture.CaptureScreenshot("Logs/renders/screech-" + (hunt.Map.Value + 1) + ".png");
+            yield return new WaitForSeconds(.3f);
         }
 
         IEnumerator FullRound()
@@ -600,8 +649,11 @@ namespace QuietHands.Testing
             var monster = round.monster;
             var me = PlayerAvatar.Local;
 
+            yield return Comeback();
+
             // It patrols by itself.
             yield return NewRound();
+            me.Respawns.Value = 0;
             var from = monster.transform.position;
             float walked = 0;
             Time.timeScale = 3;
@@ -617,6 +669,25 @@ namespace QuietHands.Testing
             Noise.Emit(FacilityPlan.Centre(0, 24.6f, 16.2f) + Vector3.up, 30, null);
             for (var end = Time.time + 9; Time.time < end && widest < .95f;) { widest = Mathf.Max(widest, door.Open); yield return null; }
             Check("The monster pushes through doors", door.MonsterVisits > visits && widest > .8f, "opened " + widest.ToString("F2"));
+            yield return Until(() => monster.State.Value == Hunt.Patrol, 40);
+
+            // It listens: silent, still, and hearing further than usual.
+            Stand(FacilityPlan.Centre(0, 3, 3));
+            monster.ListenNow();
+            yield return null;
+            yield return null;
+            var quiet = monster.transform.position;
+            Check("It stops to listen", monster.State.Value == Hunt.Listen);
+            yield return new WaitForSeconds(1);
+            Check("It stands still while it listens", Vector3.Distance(quiet, monster.transform.position) < .6f);
+            var faint = Beside(monster.transform.position, 8, 12);
+            var ears = monster.transform.position + Vector3.up * 1.9f;
+            var span = Vector3.Distance(ears, faint);
+            var wall = Physics.Linecast(ears, faint + (ears - faint).normalized * .25f, ~0, QueryTriggerInteraction.Ignore) ? .62f : 1;
+            // Too faint to hear on patrol, but not while it listens.
+            Noise.Emit(faint, span / wall / 1.3f, null);
+            yield return null;
+            Check("It hears further while it listens", monster.State.Value == Hunt.Investigate, monster.State.Value + ", " + span.ToString("F1") + " m");
             yield return Until(() => monster.State.Value == Hunt.Patrol, 40);
 
             // Noise in the lobby is safe.
@@ -683,6 +754,60 @@ namespace QuietHands.Testing
             Check("The round is summed up in the lobby", ObjectiveHint.Instance.Shown.Contains("You lasted"), ObjectiveHint.Instance.Shown.Replace('\n', ' '));
         }
 
+        void Grips(bool on) => rig.robotLeftGrip = rig.robotRightGrip = on;
+
+        /// <summary>Hiding in a locker the monster looks into, waiting without anyone to watch, and coming back.</summary>
+        IEnumerator Comeback()
+        {
+            var monster = round.monster;
+            var me = PlayerAvatar.Local;
+            yield return NewRound();
+            Check("A round gives two respawns", me.Respawns.Value == 2);
+            var at = rig.head.position;
+            rig.Move.Frozen = true;
+            yield return new WaitForSeconds(2);
+            Check("Being held still does not sink you into the floor", Vector3.Distance(at, rig.head.position) < .005f, Vector3.Distance(at, rig.head.position).ToString("F3") + " m");
+
+            Check("The monster knows the lockers", round.lockers.Length > 20 && round.lockers.Length == round.lockerMiddles.Length, round.lockers.Length + " lockers");
+            var which = Enumerable.Range(0, round.lockers.Length).Where(i => round.lockers[i].y > -1 && UnityEngine.AI.NavMesh.SamplePosition(round.lockers[i], out var h, .4f, 1)).OrderBy(i => Vector3.Distance(round.lockers[i], monster.transform.position)).First();
+            var front = round.lockers[which];
+            var inside = round.lockerMiddles[which];
+            Stand(inside, Quaternion.LookRotation(front - inside).eulerAngles.y);
+            rig.leftHand.position = rig.rightHand.position = rig.head.position + Vector3.down * .3f;
+            var before = monster.LockersChecked;
+            Time.timeScale = 2;
+            monster.SearchLockers(front);
+            yield return Until(() => me.Caught.Value, 40);
+            Time.timeScale = 1;
+            Check("It opens a locker and finds who is inside", me.Caught.Value && monster.LockersChecked > before, (monster.LockersChecked - before) + " looked into");
+            if (!me.Caught.Value) me.Catch();
+            var view = PlayerView.Instance;
+            yield return Until(() => view.Spectating, 5);
+            yield return new WaitForSeconds(1);
+            Check("With nobody to watch you wait in the lobby, not in the dark", view.Spectating && view.Waiting && FacilityPlan.Safe(rig.head.position) && round.State.Value == Phase.FindFuses, rig.head.position.ToString("F1"));
+            Check("You are told what is going on", view.Told.Contains("EVERYONE HAS BEEN CAUGHT") && view.Told.Contains("respawn"), view.Told.Replace('\n', ' '));
+            Grips(true);
+            yield return new WaitForSeconds(.5f);
+            Check("You cannot come back at once", me.Caught.Value);
+            Grips(false);
+            yield return Until(() => view.Told.Contains("HOLD BOTH GRIPS"), 8);
+            Check("The round waits for you", round.Closing.Value > 5 && round.State.Value == Phase.FindFuses, round.Closing.Value + " s");
+            ScreenCapture.CaptureScreenshot("Logs/renders/respawn.png");
+            yield return new WaitForSeconds(.3f);
+            Grips(true);
+            yield return Until(() => !me.Caught.Value, 3);
+            Grips(false);
+            yield return new WaitForSeconds(.8f);
+            Check("Holding both grips brings you back", !me.Caught.Value && !view.Spectating && !rig.Move.Frozen && me.Respawns.Value == 1 && FacilityPlan.Safe(rig.head.position) && round.State.Value == Phase.FindFuses, me.Respawns.Value + " left");
+            Check("Your body is solid again", rig.GetComponentsInChildren<Collider>().All(c => c.enabled) && round.Closing.Value == 0);
+            me.Respawns.Value = 0;
+            me.Catch();
+            yield return Until(() => round.State.Value == Phase.Lost, 2);
+            Check("With no respawns left the round is lost", round.State.Value == Phase.Lost);
+            yield return Until(() => round.State.Value == Phase.Lobby, 12);
+            yield return new WaitForSeconds(.5f);
+        }
+
         IEnumerator Push(Vector3 at, Vector3 from)
         {
             Stand(from);
@@ -744,6 +869,7 @@ namespace QuietHands.Testing
             var me = PlayerAvatar.Local;
             var seen = new List<Hunt>();
             it.Changed += h => seen.Add(h);
+            me.Respawns.Value = 0;
             Check("The second monster is on a deep floor", FacilityPlan.LevelAt(it.transform.position.y) >= 2 && it.State.Value == Hunt.Patrol, it.transform.position.ToString("F1"));
             var from = it.transform.position;
             float walked = 0;
@@ -753,6 +879,24 @@ namespace QuietHands.Testing
             Check("It prowls", walked > 5, walked.ToString("F1") + " m in 12 s");
 
             void Hands() => rig.leftHand.position = rig.rightHand.position = rig.head.position + Vector3.down * .3f;
+            // Out of its way, in the lobby, while it climbs.
+            var climbed = false;
+            for (var end = Time.time + 25; Time.time < end && !climbed;) { it.Climb(true); climbed = it.OnCeiling && it.face.position.y - it.transform.position.y > 1.2f; yield return null; }
+            yield return new WaitForSeconds(.8f);
+            Check("It crawls along the ceiling", climbed, (it.face.position.y - it.transform.position.y).ToString("F1") + " m up");
+            if (UnityEngine.AI.NavMesh.SamplePosition(it.transform.position + it.transform.forward * 2.6f, out var under, 2, 1))
+            {
+                Stand(under.position, Quaternion.LookRotation(Vector3.ProjectOnPlane(it.transform.position - under.position, Vector3.up)).eulerAngles.y);
+                Hands();
+                rig.head.localRotation = Quaternion.Euler(-38, rig.head.localEulerAngles.y, 0);
+                yield return new WaitForSeconds(.25f);
+                ScreenCapture.CaptureScreenshot("Logs/renders/crawler-ceiling.png");
+                yield return new WaitForSeconds(.15f);
+                rig.head.localRotation = Quaternion.identity;
+                Stand(FacilityPlan.Centre(0, 3, 3));
+            }
+            it.Climb(false);
+            yield return Until(() => !it.OnCeiling, 2);
             // In front of it, in plain view, but still.
             Vector3 Ahead()
             {

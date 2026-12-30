@@ -118,6 +118,9 @@ namespace QuietHands
             return n.StartsWith("Concrete") || n.StartsWith("Snow") || n.StartsWith("Night") || n.StartsWith("Tile") || n == "Crate" || n == "Desk" || n == "Rubble" ? "concrete" : "metal";
         }
 
+        /// <summary>A heartbeat in the player's own ears.</summary>
+        public static void Heart(float volume) { if (Instance != null) Instance.heart.PlayOneShot(Instance.Pick("heartbeat"), volume); }
+
         public static void Scare()
         {
             if (Instance == null) return;
@@ -158,6 +161,13 @@ namespace QuietHands
                 Play("warning_breath", Vector3.MoveTowards(monster.face.position, ear, 2), .9f, .03f);
                 foreach (var l in round.lamps.OrderBy(l => (l.transform.position - ear).sqrMagnitude).Take(2)) Play("lamp_flicker", l.transform.position, .5f);
                 hush = 0;
+                return;
+            }
+            if (now == Hunt.Listen)
+            {
+                // The breathing stops and the building goes quiet. That silence is the warning.
+                breath.Stop();
+                hush = .15f;
                 return;
             }
             if (now == Hunt.Chase) { Loop(breath, "monster_chase_loop", 1); Play("growl", monster.face.position, 1); return; }

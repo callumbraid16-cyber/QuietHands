@@ -13,6 +13,7 @@ namespace QuietHands
     /// <summary>
     /// The mode where a player is the monster. Whoever presses the button becomes it and must catch every ape before time runs out.
     /// It sees poorly, but every noise shows up as a glow, even through walls. Computer apes fill in when there are few players.
+    /// There are two monsters to play: the Listener sees noise, and the Crawler sees movement. Both can lunge and screech.
     /// The host runs the rules and everyone else sees the result.
     /// </summary>
     public class HuntGame : NetworkBehaviour
@@ -21,8 +22,10 @@ namespace QuietHands
         public static bool Active => Instance != null && Instance.IsSpawned && Instance.Stage.Value != HuntStage.Off;
         public static readonly string[] MapNames = { "FREIGHT YARD", "WARD 9", "SNOWBOUND VILLAGE" };
 
-        public Transform monsterButton, mapButton;
-        public TextMeshPro mapText;
+        public Transform monsterButton, mapButton, kindButton;
+        public TextMeshPro mapText, kindText;
+        public static readonly string[] KindNames = { "THE LISTENER", "THE CRAWLER" };
+        static readonly string[] KindWords = { "sees every noise", "sees everything that moves" };
         public PreyBot[] bots;
         public Material pingMaterial;
 
@@ -49,6 +52,8 @@ namespace QuietHands
         }
 
         public readonly NetworkVariable<byte> Map = new NetworkVariable<byte>();
+        /// <summary>0 is the Listener and 1 the Crawler.</summary>
+        public readonly NetworkVariable<byte> Kind = new NetworkVariable<byte>();
         public readonly NetworkVariable<ulong> MonsterId = new NetworkVariable<ulong>(ulong.MaxValue);
         public readonly NetworkVariable<bool> MonsterWon = new NetworkVariable<bool>();
         public readonly NetworkVariable<byte> Left = new NetworkVariable<byte>();
@@ -65,9 +70,12 @@ namespace QuietHands
         public const float HideSeconds = 12, HuntSeconds = 180, EndSeconds = 6;
         const int WantedPrey = 4;
         const float GrabReach = .40f;
+        public const float LungeSpeed = 7.5f, LungeWait = 5, ScreechWait = 18, ScreechRange = 18, RageSeconds = 45;
+        const float SightRange = 15, SightEvery = .35f, ComebackSeconds = 15;
 
-        float timer;
-        bool mapHeld;
+        float timer, sightAt, screechedAt = -99, screechUntil, screechPing, lungedAt = -99;
+        bool mapHeld, kindHeld;
+        readonly Dictionary<object, Vector3> seenAt = new Dictionary<object, Vector3>();
         int preyAtStart;
 
         void Awake() { Instance = this; Draw(-1); }
@@ -76,6 +84,7 @@ namespace QuietHands
         public override void OnNetworkSpawn()
         {
             Map.OnValueChanged += (_, __) => ShowMap();
+            Kind.OnValueChanged += (_, __) => ShowMap();
             Stage.OnValueChanged += (_, now) => Changed(now);
             Clock.OnValueChanged += (_, now) => Tick(now);
             ShowMap();
@@ -89,7 +98,11 @@ namespace QuietHands
             Restore();
         }
 
-        void ShowMap() => mapText.text = "MAP " + (Map.Value + 1) + " OF 3\n<b>" + MapNames[Map.Value % 3] + "</b>\n<size=70%>touch to change</size>";
+        void ShowMap()
+        {
+            mapText.text = "MAP " + (Map.Value + 1) + " OF 3\n<b>" + MapNames[Map.Value % 3] + "</b>\n<size=70%>touch to change</size>";
+            kindText.text = "MONSTER\n<b>" + KindNames[Kind.Value % 2] + "</b>\n<size=70%>" + KindWords[Kind.Value % 2] + "</size>";
+        }
 
         // ---- Host
 
@@ -108,6 +121,9 @@ namespace QuietHands
                     var held = PlayerAvatar.All.Any(p => Touch(p, mapButton.position, .2f));
                     if (held && !mapHeld) Map.Value = (byte)((Map.Value + 1) % MapNames.Length);
                     mapHeld = held;
+                    held = PlayerAvatar.All.Any(p => Touch(p, kindButton.position, .2f));
+                    if (held && !kindHeld) Kind.Value = (byte)((Kind.Value + 1) % KindNames.Length);
+                    kindHeld = held;
                     var who = PlayerAvatar.All.FirstOrDefault(p => Touch(p, monsterButton.position, .2f));
                     if (who != null) Begin(who);
                     break;
@@ -119,9 +135,12 @@ namespace QuietHands
                     var monster = Monster;
                     if (monster == null) { End(false); break; }
                     Grab(monster);
+                    if (Kind.Value == 1) Watch(monster);
+                    Echo(monster);
                     var left = Prey().Count() + bots.Count(b => b.Playing);
                     if (Left.Value != left) Left.Value = (byte)left;
-                    if (left == 0) End(true);
+                    // A caught ape who may still come back keeps the hunt open for a short while.
+                    if (left == 0 && !PlayerAvatar.All.Any(p => p != monster && p.Caught.Value && p.Respawns.Value > 0 && Time.time - p.CaughtAt < ComebackSeconds)) End(true);
                     else if (timer <= 0) End(false);
                     break;
                 case HuntStage.Over:
@@ -137,6 +156,10 @@ namespace QuietHands
             if (!IsServer || Stage.Value != HuntStage.Off || RoundManager.Instance.State.Value != Phase.Lobby) return;
             MonsterId.Value = who.OwnerClientId;
             MonsterWon.Value = false;
+            foreach (var p in PlayerAvatar.All) p.Respawns.Value = (byte)(p == who ? 0 : 1);
+            screechedAt = lungedAt = -99;
+            screechUntil = 0;
+            seenAt.Clear();
             var spots = Spots(Map.Value).OrderBy(_ => UnityEngine.Random.value).ToList();
             var den = spots[0];
             // Everyone else starts well away from the monster, and apart from each other where there is room.
@@ -178,6 +201,74 @@ namespace QuietHands
             return found;
         }
 
+        /// <summary>Host only: puts a caught ape back in the hunt, as far from the monster as it can.</summary>
+        public bool Respawn(PlayerAvatar p)
+        {
+            var monster = Monster;
+            if (Stage.Value != HuntStage.Hunting || monster == null || p == monster) return false;
+            var at = Spots(Map.Value).OrderByDescending(s => Mathf.Min(Vector3.Distance(s, monster.HeadAt), 16) + UnityEngine.Random.value * 3).First();
+            p.TeleportClientRpc(at + Vector3.up * .1f, OpenWay(at));
+            return true;
+        }
+
+        void Glow(Vector3 at, float size) => PingClientRpc(at, size, new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { MonsterId.Value } } });
+
+        IEnumerable<(object who, Vector3 at)> Targets() => Prey().Select(p => ((object)p, p.HeadAt)).Concat(bots.Where(b => b.Playing).Select(b => ((object)b, b.HeadAt)));
+
+        /// <summary>The Crawler's eyes: whatever moves nearby glows, and whatever keeps still does not.</summary>
+        void Watch(PlayerAvatar monster)
+        {
+            if (Time.time < sightAt) return;
+            sightAt = Time.time + SightEvery;
+            foreach (var (who, at) in Targets().ToList())
+            {
+                var moved = seenAt.TryGetValue(who, out var was) ? Vector3.Distance(was, at) : 0;
+                seenAt[who] = at;
+                if (moved > CrawlerBrain.StillHead * SightEvery && moved < 4 && Vector3.Distance(at, monster.HeadAt) < SightRange) Glow(at, 7);
+            }
+        }
+
+        /// <summary>For two seconds after a screech, everyone in range shows up wherever they hide.</summary>
+        void Echo(PlayerAvatar monster)
+        {
+            if (Time.time > screechUntil || Time.time < screechPing) return;
+            screechPing = Time.time + .6f;
+            foreach (var (_, at) in Targets().ToList()) if (Vector3.Distance(at, monster.HeadAt) < ScreechRange) Glow(at, 16);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        public void ScreechServerRpc(ServerRpcParams from = default)
+        {
+            var monster = Monster;
+            if (Stage.Value != HuntStage.Hunting || monster == null || from.Receive.SenderClientId != MonsterId.Value || Time.time - screechedAt < ScreechWait - .5f) return;
+            screechedAt = Time.time;
+            screechUntil = Time.time + 2;
+            screechPing = 0;
+            foreach (var b in bots) if (b.Playing && Vector3.Distance(b.HeadAt, monster.HeadAt) < 9) b.Panic(monster.HeadAt);
+            ScreechClientRpc(monster.HeadAt);
+        }
+
+        [ClientRpc]
+        void ScreechClientRpc(Vector3 at)
+        {
+            SoundDirector.Play(Kind.Value == 1 ? "crawler_shriek" : "scream", at, LocalIsMonster ? .5f : 1, .04f);
+            var rig = PlayerRig.Instance;
+            if (rig == null || LocalIsMonster || Vector3.Distance(rig.head.position, at) > ScreechRange) return;
+            PlayerRig.Buzz(true, .8f, .5f);
+            PlayerRig.Buzz(false, .8f, .5f);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        void LungeServerRpc(ServerRpcParams from = default)
+        {
+            if (Stage.Value != HuntStage.Hunting || from.Receive.SenderClientId != MonsterId.Value || Time.time - lungedAt < LungeWait - .5f || Monster == null) return;
+            lungedAt = Time.time;
+            LungeClientRpc(Monster.HeadAt);
+        }
+
+        [ClientRpc]
+        void LungeClientRpc(Vector3 at) => SoundDirector.Play("growl", at, LocalIsMonster ? .6f : 1, .1f);
+
         /// <summary>A hand on an ape's head or shoulders catches it.</summary>
         void Grab(PlayerAvatar monster)
         {
@@ -186,18 +277,18 @@ namespace QuietHands
                 if ((head - monster.HeadAt).sqrMagnitude > 2.2f * 2.2f) return false;
                 return Touch(monster, head, GrabReach) || Touch(monster, head + Vector3.down * .28f, GrabReach);
             }
-            foreach (var p in Prey().ToList()) if (Reaches(p.HeadAt)) p.Catch();
+            foreach (var p in Prey().ToList()) if (Reaches(p.HeadAt)) p.Catch(Kind.Value == 1);
             foreach (var b in bots) if (b.Playing && Reaches(b.HeadAt)) b.Catch();
         }
 
         void Heard(Vector3 at, float radius, PlayerAvatar source)
         {
-            if (Stage.Value != HuntStage.Hunting || radius < 1.5f) return;
+            if (Stage.Value != HuntStage.Hunting || Kind.Value == 1 || radius < 1.5f) return;
             var monster = Monster;
             if (monster == null || source == monster) return;
             // It hears much further than an ape would, or the maps would feel empty.
             if (Vector3.Distance(at, monster.HeadAt) > radius * 2.2f) return;
-            PingClientRpc(at, radius, new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { MonsterId.Value } } });
+            Glow(at, radius);
         }
 
         void End(bool monsterWon)
@@ -275,7 +366,7 @@ namespace QuietHands
                 case HuntStage.Hiding:
                     SoundDirector.Play("generator_start", RoundManager.Instance.startButton.position, .4f);
                     // The move to the map arrives at the same moment, so the words wait for it.
-                    if (hint != null) hint.SayAt(monster ? "YOU ARE THE MONSTER\nThey have " + HideSeconds + " seconds to hide.\nYou see noises as red glows. Grab apes with your hands." : "HIDE!\nAnother player is the monster.\nIt sees every noise you make.", .6f);
+                    if (hint != null) hint.SayAt(monster ? "YOU ARE " + KindNames[Kind.Value % 2] + "\n" + (Kind.Value == 1 ? "What moves glows red. Grab apes." : "Noises glow red. Grab apes.") + "\nRight trigger: lunge. Left trigger: screech." : "HIDE!\nAnother player is " + KindNames[Kind.Value % 2] + ".\n" + (Kind.Value == 1 ? "It sees you move. Keep still when it is near." : "It sees every noise you make."), .6f);
                     if (monster) MonsterView();
                     break;
                 case HuntStage.Hunting:
@@ -297,10 +388,66 @@ namespace QuietHands
             }
         }
 
+        /// <summary>The player who is the monster: lunge on the right trigger, screech on the left.</summary>
+        void Powers()
+        {
+            var rig = PlayerRig.Instance;
+            if (rig == null || Stage.Value != HuntStage.Hunting) { leftPulled = rightPulled = true; return; }
+            if (rig.RightTrigger && !rightPulled && Time.time >= lungeReady)
+            {
+                var way = rig.head.forward;
+                way.y = Mathf.Clamp(way.y, .22f, .6f);
+                rig.Move.Launch(way.normalized * LungeSpeed);
+                lungeReady = Time.time + LungeWait;
+                PlayerRig.Buzz(false, 1, .2f);
+                Lunges++;
+                LungeServerRpc();
+            }
+            if (rig.LeftTrigger && !leftPulled && Time.time >= screechReady)
+            {
+                screechReady = Time.time + ScreechWait;
+                PlayerRig.Buzz(true, 1, .5f);
+                ScreechServerRpc();
+            }
+            leftPulled = rig.LeftTrigger;
+            rightPulled = rig.RightTrigger;
+            // A tap in the hand when each is ready again.
+            if (lungeReady > 0 && Time.time >= lungeReady) { lungeReady = 0; PlayerRig.Buzz(false, .4f, .08f); }
+            if (screechReady > 0 && Time.time >= screechReady) { screechReady = 0; PlayerRig.Buzz(true, .4f, .08f); }
+        }
+
+        bool leftPulled, rightPulled;
+        float lungeReady, screechReady, heartAt;
+        public int Lunges { get; private set; }
+
+        /// <summary>An ape feels the monster coming before it sees it.</summary>
+        void Dread()
+        {
+            var me = PlayerAvatar.Local;
+            var monster = Monster;
+            if (me == null || monster == null || me.Caught.Value || Stage.Value != HuntStage.Hunting || Time.time < heartAt) return;
+            var gap = Vector3.Distance(me.HeadAt, monster.HeadAt);
+            if (gap > 10) return;
+            var close = Mathf.InverseLerp(10, 2, gap);
+            SoundDirector.Heart(.2f + .6f * close);
+            PlayerRig.Buzz(true, .1f + .3f * close, .05f);
+            PlayerRig.Buzz(false, .1f + .3f * close, .05f);
+            heartAt = Time.time + Mathf.Lerp(1.2f, .5f, close);
+        }
+
         void Tick(int seconds)
         {
+            if (Stage.Value == HuntStage.Hunting && seconds == (int)RageSeconds)
+            {
+                if (LocalIsMonster && viewChanged && PlayerRig.Instance != null)
+                {
+                    PlayerRig.Instance.Move.maxLaunchSpeed = launch * 1.3f;
+                    PlayerRig.Instance.Move.jumpMultiplier = jump * 1.18f;
+                }
+                if (ObjectiveHint.Instance != null) ObjectiveHint.Instance.Say(LocalIsMonster ? "BLOOD RAGE\nYou are faster now. " + Left.Value + " left." : "IT IS ENRAGED\nIt is faster now. Hold on for " + seconds + " seconds.");
+            }
             if (Stage.Value != HuntStage.Hunting || ObjectiveHint.Instance == null) return;
-            if (seconds == 60 || seconds == 30 || seconds == 10) ObjectiveHint.Instance.Say(seconds + " seconds left. " + Left.Value + (Left.Value == 1 ? " ape" : " apes") + " free.");
+            if (seconds == 90 || seconds == 20 || seconds == 10) ObjectiveHint.Instance.Say(seconds + " seconds left. " + Left.Value + (Left.Value == 1 ? " ape" : " apes") + " free.");
         }
 
         /// <summary>The monster has no torch: a dull red glow close by, stronger arms and a longer reach.</summary>
@@ -315,6 +462,8 @@ namespace QuietHands
             torchColour = t.color; torchPower = t.intensity; torchAngle = t.spotAngle; torchRange = t.range;
             t.color = new Color(1, .22f, .14f); t.intensity = 22; t.spotAngle = 110; t.range = 11;
             launch = rig.Move.maxLaunchSpeed; jump = rig.Move.jumpMultiplier; arm = rig.Move.armLength;
+            lungeReady = screechReady = 0;
+            if (PlayerAvatar.Local != null) PlayerAvatar.Local.MonsterHands(true);
             rig.Move.maxLaunchSpeed = launch * 1.12f; rig.Move.jumpMultiplier = jump * 1.06f; rig.Move.armLength = arm * 1.1f;
         }
 
@@ -325,6 +474,7 @@ namespace QuietHands
             if (!viewChanged) return;
             viewChanged = false;
             RenderSettings.ambientLight = ambient;
+            if (PlayerAvatar.Local != null) PlayerAvatar.Local.MonsterHands(false);
             var rig = PlayerRig.Instance;
             if (rig == null) return;
             var t = rig.torch;
@@ -346,6 +496,7 @@ namespace QuietHands
             if (!IsSpawned) return;
             if (IsServer) Host();
             if (Stage.Value == HuntStage.Off) return;
+            if (LocalIsMonster) Powers(); else Dread();
             // The monster waits with its hands tied while the others hide.
             if (LocalIsMonster && PlayerRig.Instance != null && Stage.Value == HuntStage.Hiding) PlayerRig.Instance.Move.Frozen = true;
             foreach (var p in pings)
@@ -373,7 +524,7 @@ namespace QuietHands
                 if (!monster.IsOwner)
                 {
                     monster.Disguise(true);
-                    guise = Instantiate(PlayerView.Instance.monsterPrefab);
+                    guise = Instantiate(Kind.Value == 1 ? PlayerView.Instance.crawlerPrefab : PlayerView.Instance.monsterPrefab);
                     guise.name = "PlayerMonster";
                     foreach (var c in guise.GetComponentsInChildren<Collider>()) c.enabled = false;
                     guiseAnimator = guise.GetComponent<Animator>();

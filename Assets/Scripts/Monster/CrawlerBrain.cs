@@ -9,7 +9,8 @@ namespace QuietHands
 {
     /// <summary>
     /// The thing on the two deep floors. It is deaf, but its fourteen eyes catch movement. When it notices someone it stops,
-    /// clicks and stares: whoever holds still until it looks away is safe. The host thinks for it.
+    /// clicks and stares: whoever holds still until it looks away is safe. It often crawls along the ceiling, and drops
+    /// when it charges. The host thinks for it.
     /// </summary>
     [RequireComponent(typeof(NavMeshAgent))]
     public class CrawlerBrain : NetworkBehaviour
@@ -21,7 +22,14 @@ namespace QuietHands
         readonly NetworkVariable<Vector3> place = new NetworkVariable<Vector3>();
         readonly NetworkVariable<float> yaw = new NetworkVariable<float>();
         readonly NetworkVariable<float> speed = new NetworkVariable<float>();
+        /// <summary>It wants to be on the ceiling. Each copy of the game moves it there by itself.</summary>
+        readonly NetworkVariable<bool> above = new NetworkVariable<bool>();
+        public bool OnCeiling => up > .5f;
         public event Action<Hunt> Changed;
+        MonsterHead neck;
+        float up, roof = 2.6f;
+        const float LowRoof = 1.9f, HighRoof = 4.6f;
+        static readonly RaycastHit[] overhead = new RaycastHit[8];
 
         const float PatrolSpeed = 1.5f, ChaseSpeed = 4.5f, PoweredBoost = 1.15f;
         const float SightRange = 13, SightAngle = 80, TouchDistance = .95f, CatchDistance = 1.5f;
@@ -43,6 +51,35 @@ namespace QuietHands
             agent = GetComponent<NavMeshAgent>();
             agent.enabled = false;
             agent.updateRotation = false;
+            neck = new MonsterHead(face, animator.transform);
+        }
+
+        /// <summary>For tests: go up or come down.</summary>
+        public void Climb(bool on) { if (IsServer) above.Value = on; }
+
+        /// <summary>How high the ceiling is here, or nothing where it is too low or too far up to cling to.</summary>
+        float? Roof()
+        {
+            var n = Physics.RaycastNonAlloc(transform.position + Vector3.up * 1.2f, Vector3.up, overhead, HighRoof, ~0, QueryTriggerInteraction.Ignore);
+            var nearest = 99f;
+            for (var i = 0; i < n; i++) if (overhead[i].rigidbody == null) nearest = Mathf.Min(nearest, overhead[i].distance + 1.2f);
+            return nearest < LowRoof || nearest > HighRoof ? (float?)null : nearest;
+        }
+
+        void LateUpdate()
+        {
+            if (!IsSpawned || State.Value == Hunt.Resting) return;
+            var here = above.Value ? Roof() : null;
+            if (here.HasValue) roof = Mathf.Lerp(roof, here.Value, 1 - Mathf.Exp(-8 * Time.deltaTime));
+            var was = up;
+            // Up a wall slowly, down all at once.
+            up = Mathf.MoveTowards(up, here.HasValue ? 1 : 0, Time.deltaTime / (here.HasValue ? 1.1f : .28f));
+            if (was > 0 && up <= 0 && State.Value != Hunt.Patrol) { SoundDirector.Play("slap_concrete", transform.position, 1); SoundDirector.Play("crawler_step", transform.position, 1); }
+            var body = animator.transform;
+            body.localPosition = Vector3.up * (roof * Mathf.SmoothStep(0, 1, up));
+            body.localRotation = Quaternion.Euler(0, 0, 180 * Mathf.SmoothStep(0, 1, up));
+            var keen = State.Value == Hunt.Chase || State.Value == Hunt.Warning || State.Value == Hunt.Catching;
+            neck.Move(keen ? MonsterHead.Nearest(face.position, 14) : null, State.Value == Hunt.Warning ? Mathf.Sin(Time.time * 1.7f) * 24 : 0, 65);
         }
 
         public override void OnNetworkSpawn()
@@ -89,6 +126,7 @@ namespace QuietHands
             nextPoint = 0;
             noticed = 0;
             State.Value = next;
+            if (next == Hunt.Chase || next == Hunt.Resting || next == Hunt.Catching) above.Value = false;
         }
 
         void Voice(Hunt now)
@@ -152,7 +190,7 @@ namespace QuietHands
 
         bool Clear(Vector3 to)
         {
-            var from = transform.position + Vector3.up * .95f;
+            var from = transform.position + Vector3.up * (OnCeiling ? Mathf.Max(.95f, roof - .5f) : .95f);
             return !Physics.Linecast(from, to + (from - to).normalized * .2f, out var hit, ~0, QueryTriggerInteraction.Ignore) || hit.rigidbody != null;
         }
 
@@ -173,6 +211,8 @@ namespace QuietHands
                         {
                             if (nextPoint > 0 || State.Value == Hunt.Search) GoTo(State.Value == Hunt.Search ? seenAt + new Vector3(UnityEngine.Random.Range(-5f, 5f), 0, UnityEngine.Random.Range(-5f, 5f)) : PatrolPoint());
                             nextPoint = Time.time + UnityEngine.Random.Range(.8f, 2.6f);
+                            // It changes between the floor and the ceiling only when nobody is right under it.
+                            if (State.Value == Hunt.Patrol && RoundManager.Alive().All(p => Vector3.Distance(p.HeadAt, transform.position) > 3)) above.Value = UnityEngine.Random.value < .55f;
                         }
                         if (State.Value == Hunt.Search && stateTime > SearchSeconds) { Enter(Hunt.Patrol); break; }
                         var mover = alert ? RoundManager.Alive().Where(p => Moving(p) && Sees(p, SightRange)).OrderBy(p => (p.HeadAt - transform.position).sqrMagnitude).FirstOrDefault() : null;
@@ -222,6 +262,8 @@ namespace QuietHands
 
         void Feel()
         {
+            // From the ceiling it can only stare. It has to drop first.
+            if (up > .1f) return;
             foreach (var p in RoundManager.Alive())
             {
                 var gap = p.HeadAt - transform.position;

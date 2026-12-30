@@ -26,6 +26,20 @@ namespace QuietHands
 
         public readonly NetworkVariable<Phase> State = new NetworkVariable<Phase>();
         public readonly NetworkVariable<int> Fuses = new NetworkVariable<int>();
+        /// <summary>Seconds until the round is lost because nobody is left, or 0 while someone is.</summary>
+        public readonly NetworkVariable<byte> Closing = new NetworkVariable<byte>();
+
+        /// <summary>Comebacks per player in a round, how long being caught costs, and how long an empty round waits for one.</summary>
+        public const byte RoundRespawns = 2;
+        public const float RespawnSeconds = 6, WaitSeconds = 25;
+        /// <summary>Where a caught player waits when there is nobody to watch.</summary>
+        public static Vector3 WaitingPlace => FacilityPlan.Centre(0, 3, 3) + Vector3.up * .1f;
+        /// <summary>In front of every locker, for the monster to look into.</summary>
+        public Vector3[] lockers;
+        /// <summary>The middle of each of those lockers, in the same order.</summary>
+        public Vector3[] lockerMiddles;
+        public Vector3 LockerInside(Vector3 front) => lockerMiddles[Array.IndexOf(lockers, front)];
+        float emptyFor;
 
         public event Action<Phase> Changed;
         public bool Powered => State.Value >= Phase.FindKeycard && State.Value != Phase.Lost || poweredThisRound;
@@ -108,8 +122,26 @@ namespace QuietHands
             var p = PlayerAvatar.All.FirstOrDefault(a => a.OwnerClientId == id);
             if (p == null) return;
             // Someone who joins mid-round watches until the next one.
-            if (State.Value != Phase.Lobby || HuntGame.Active) p.Caught.Value = true;
+            if (State.Value != Phase.Lobby || HuntGame.Active)
+            {
+                p.Caught.Value = true;
+                p.Respawns.Value = HuntGame.Active ? (byte)1 : RoundRespawns;
+            }
             SendToLobby(p);
+        }
+
+        public bool Playing => State.Value > Phase.Lobby && State.Value < Phase.Won;
+
+        /// <summary>Host only: a caught player has asked to come back.</summary>
+        public void Respawn(PlayerAvatar p)
+        {
+            // A little early is fine: their clock started a moment after this one.
+            if (!IsServer || !p.Caught.Value || p.Respawns.Value == 0 || Time.time - p.CaughtAt < RespawnSeconds - .5f) return;
+            if (HuntGame.Active) { if (!HuntGame.Instance.Respawn(p)) return; }
+            else if (Playing) SendToLobby(p);
+            else return;
+            p.Respawns.Value--;
+            p.Caught.Value = false;
         }
 
         public static void SendToLobby(PlayerAvatar p)
@@ -187,8 +219,13 @@ namespace QuietHands
                     if (timer >= EndSeconds) BackToLobby();
                     break;
             }
-            var playing = State.Value > Phase.Lobby && State.Value < Phase.Won;
-            if (playing && !Alive().Any()) End(Phase.Lost);
+            if (!Playing || Alive().Any()) { emptyFor = 0; if (Closing.Value != 0) Closing.Value = 0; return; }
+            // Everyone is out. Wait a while if someone could still come back.
+            emptyFor += Time.deltaTime;
+            var left = PlayerAvatar.All.Any(p => p.Respawns.Value > 0) ? WaitSeconds - emptyFor : 0;
+            var shown = (byte)Mathf.Max(0, Mathf.CeilToInt(left));
+            if (Closing.Value != shown) Closing.Value = shown;
+            if (left <= 0) End(Phase.Lost);
         }
 
         public static IEnumerable<PlayerAvatar> Alive() => PlayerAvatar.All.Where(p => !p.Caught.Value);
@@ -206,6 +243,7 @@ namespace QuietHands
         {
             if (!IsServer || State.Value != Phase.Lobby || HuntGame.Active) return;
             Fuses.Value = 0;
+            foreach (var p in PlayerAvatar.All) p.Respawns.Value = RoundRespawns;
             var areas = DeepFuseAreas.OrderBy(_ => UnityEngine.Random.value).Take(1).Concat(FuseAreas.OrderBy(_ => UnityEngine.Random.value)).ToArray();
             var bottles = BottleSpots.OrderBy(_ => UnityEngine.Random.value).ToArray();
             int n = 0, b = 0;
@@ -223,7 +261,8 @@ namespace QuietHands
 
         void End(Phase how)
         {
-            timer = 0;
+            timer = emptyFor = 0;
+            Closing.Value = 0;
             monster.Rest();
             crawler.Rest();
             State.Value = how;

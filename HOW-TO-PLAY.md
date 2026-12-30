@@ -24,6 +24,8 @@ Clear some space around you first. You will swing your arms a lot.
 | Squeeze grip | Close your other three fingers |
 | Rest your thumb on the stick or buttons, or lift it | Fold your thumb in, or stick it out |
 | Press A (right controller) | Turn your head torch on or off |
+| Hold both grips for a second, once caught | Respawn |
+| Pull a trigger, once caught | Watch someone else |
 | Touch a button with your hand | Use the menu |
 | Poke the keys on the lobby computer | Type a room code, join, or host a room |
 
@@ -35,12 +37,20 @@ Clear some space around you first. You will swing your arms a lot.
 4. Find the keycard and hold it to the reader by the blast door.
 5. Go down the ramp and stand on the yellow lift platform together to escape.
 
+### If you are caught
+
+You watch the others, and the text in front of you says who. After 6 seconds you can **hold both grips to respawn** in the lobby. Everyone gets 2 respawns each round. If the whole team is caught, the round waits 25 seconds for someone to come back before it is lost.
+
+### Staying alive
+
 Gentle touches are quiet. Hard slaps, dropped items and loud voices are not.
 If the lights flicker, you hear a breath and everything goes silent, it has heard you.
 Lamps also fail when it is close, and it growls now and then as it wanders, so listen for where it is.
 The halls have swinging doors. Ease through them quietly, because crashing through at speed is loud. The monster can push them open too, but shut doors block its view and muffle sound.
 The halls lead into big open spaces such as the atrium, the cargo bay, the reactor and the canteen. Use pillars, containers and corners to break away from it. It can follow you up the ramp onto the atrium walkway.
-It cannot enter the lobby or the vents. You can also back into an open locker: stay silent and it will pass by, unless it walks right up to the front.
+It cannot enter the lobby or the vents. You can also back into an open locker, but do not stay long: when it loses you it may walk up and look inside the lockers nearby.
+When its breathing stops, it is listening, and it hears much further than usual. Do not move until the breathing comes back.
+It remembers where it has heard you, and every fuse you fit makes it a little faster.
 
 ## The lifts and the deep floors
 
@@ -52,16 +62,21 @@ There are three lifts: in the middle of the main hall, in the atrium, and in the
 
 A lift takes everyone inside, and anything lying on its floor. Standing in the doorway keeps the doors open. The first monster never comes down here.
 
-**The second monster lives on these floors.** It is completely deaf, so slap the walls all you like, but its fourteen eyes catch movement. When it clicks and stares, stand perfectly still, hands too, until it looks away. If you move while it stares, it charges. Break its line of sight and hide.
+**The second monster lives on these floors.** It is completely deaf, so slap the walls all you like, but its fourteen eyes catch movement. When it clicks and stares, stand perfectly still, hands too, until it looks away. If you move while it stares, it charges. Break its line of sight and hide. It often crawls along the ceiling, so look up. It can only grab you once it has dropped.
 
 ## Monster mode: one player is the monster
 
 The buttons are on the far wall of the big lobby hall, under **BE THE MONSTER**.
 
 1. Touch the yellow button to pick a map: **Freight Yard**, **Ward 9** or **Snowbound Village**.
-2. Whoever touches the red button becomes the monster. Everyone else has 12 seconds to hide.
-3. The monster has 3 minutes to grab every ape by the head or shoulders. It sees poorly, but every noise shows as a red glow, even through walls.
-4. If anyone is still free when time runs out, the apes win.
+2. Touch the green button to pick the monster. **The Listener** sees every noise as a red glow, even through walls. **The Crawler** sees everything that moves nearby.
+3. Whoever touches the red button becomes that monster. Everyone else has 12 seconds to hide.
+4. The monster has 3 minutes to grab every ape by the head or shoulders. For the last 45 seconds it is enraged, and faster.
+5. If anyone is still free when time runs out, the apes win.
+
+**As the monster:** pull the right trigger to **lunge** forward (every 5 seconds). Pull the left trigger to **screech**, which shows every ape nearby for 2 seconds (every 18 seconds). Your hand buzzes when each is ready again.
+
+**As an ape:** your heartbeat speeds up when the monster is close. Each player can respawn once.
 
 Computer apes fill in when there are fewer than 4 apes to hunt, so it works solo too.
 
@@ -89,9 +104,10 @@ If you build the game yourself from the project files, first link your own free 
 
 - You are an orange gorilla with a head lamp. Friends who join get other fur colours, and a hat takes the place of the lamp.
 - After each round, the lobby shows how long you lasted. Your best escape time is saved on your headset.
-- If you join while a round is running, you watch until the next one.
+- If you join while a round is running, you watch first, and can hold both grips to join in.
 - If the headset cannot keep up, the game slowly lowers sharpness and torch shadows to stay smooth.
 
+- The arm movement is adapted from [GorillaLocomotion](https://github.com/Another-Axiom/GorillaLocomotion) by Another Axiom, used under the MIT License.
 - **Report** mutes the player and saves a note on your own headset. It is not sent to anyone, because there is no moderation service behind this game.
 - If you feel sick, raise **Comfort vignette** in Settings and take a break.
 - **Reduced flashing** softens the flickering lights and the jumpscare. It does not make the game safe for people with photosensitive epilepsy.

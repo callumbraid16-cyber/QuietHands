@@ -19,7 +19,9 @@ namespace QuietHands
         public bool LeftGrip { get; private set; }
         public bool RightGrip { get; private set; }
         /// <summary>Test robots set these to stand in for a real player.</summary>
-        [System.NonSerialized] public bool robot, robotLeftGrip, robotRightGrip;
+        [System.NonSerialized] public bool robot, robotLeftGrip, robotRightGrip, robotLeftTrigger, robotRightTrigger;
+        public bool LeftTrigger { get; private set; }
+        public bool RightTrigger { get; private set; }
         /// <summary>Set by tests to pose the fingers. Otherwise a robot's hand is open, or closed when it grips.</summary>
         [System.NonSerialized] public FingerPose? robotLeftFingers, robotRightFingers;
 
@@ -108,6 +110,9 @@ namespace QuietHands
             return at + HandTurn(left) * tip;
         }
 
+        /// <summary>A spectator has no body, so that it neither bumps into things nor blocks its own view.</summary>
+        public void Solid(bool on) { foreach (var c in GetComponentsInChildren<Collider>(true)) c.enabled = on; }
+
         void OnEnable() => Application.onBeforeRender += Track;
         void OnDisable() => Application.onBeforeRender -= Track;
 
@@ -128,6 +133,8 @@ namespace QuietHands
             Track();
             LeftGrip = robot ? robotLeftGrip : leftGrip.ReadValue<float>() > .55f;
             RightGrip = robot ? robotRightGrip : rightGrip.ReadValue<float>() > .55f;
+            LeftTrigger = robot ? robotLeftTrigger : leftTrigger.ReadValue<float>() > .6f;
+            RightTrigger = robot ? robotRightTrigger : rightTrigger.ReadValue<float>() > .6f;
             var k = 1 - Mathf.Exp(-28 * Time.deltaTime);
             leftFingers = FingerPose.Ease(leftFingers, Feel(true), k);
             rightFingers = FingerPose.Ease(rightFingers, Feel(false), k);

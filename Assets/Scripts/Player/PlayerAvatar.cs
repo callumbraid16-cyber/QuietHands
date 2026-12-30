@@ -45,6 +45,10 @@ namespace QuietHands
         readonly NetworkVariable<ApePose> pose = new NetworkVariable<ApePose>(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         public readonly NetworkVariable<bool> Caught = new NetworkVariable<bool>();
         readonly NetworkVariable<byte> colour = new NetworkVariable<byte>();
+        /// <summary>How many more times this player may come back after being caught.</summary>
+        public readonly NetworkVariable<byte> Respawns = new NetworkVariable<byte>();
+        /// <summary>When this player was last caught, by this copy's own clock.</summary>
+        public float CaughtAt { get; private set; }
 
         readonly NetworkVariable<byte> hat = new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         bool disguised;
@@ -58,6 +62,24 @@ namespace QuietHands
 
         /// <summary>Hides the ape while the monster is drawn in its place.</summary>
         public void Disguise(bool on) { disguised = on; Show(!Caught.Value); }
+
+        /// <summary>For the player who is the monster: grey, oversized hands in place of their own.</summary>
+        public void MonsterHands(bool on)
+        {
+            var size = on ? 1.3f : 1;
+            leftHand.localScale = new Vector3(-size, size, size);
+            rightHand.localScale = Vector3.one * size;
+            grey = on;
+            Tint();
+        }
+        bool grey;
+
+        public string ColourName => ColourNames[colour.Value];
+        static readonly string[] ColourNames = { "ORANGE", "BLACK", "BLUE", "GREEN", "GOLD", "PURPLE", "GREY", "WHITE" };
+
+        /// <summary>Asks the host to bring this player back.</summary>
+        [ServerRpc]
+        public void RespawnServerRpc() { if (RoundManager.Instance != null) RoundManager.Instance.Respawn(this); }
 
         void ShowHat()
         {
@@ -103,7 +125,8 @@ namespace QuietHands
             if (IsServer) colour.Value = FreeColour();
             colour.OnValueChanged += (_, __) => Tint();
             Tint();
-            Caught.OnValueChanged += (_, caught) => Show(!caught);
+            CaughtAt = Time.time;
+            Caught.OnValueChanged += (_, caught) => { if (caught) CaughtAt = Time.time; Show(!caught); };
             Show(!Caught.Value);
             hat.OnValueChanged += (_, __) => ShowHat();
             ShowHat();
@@ -137,7 +160,7 @@ namespace QuietHands
                 {
                     if (r.sharedMaterials[i].name != FurName) continue;
                     r.GetPropertyBlock(block, i);
-                    block.SetColor("_BaseColor", Colours[colour.Value]);
+                    block.SetColor("_BaseColor", grey ? new Color(.30f, .27f, .28f) : Colours[colour.Value]);
                     r.SetPropertyBlock(block, i);
                 }
         }
@@ -252,7 +275,9 @@ namespace QuietHands
         [ClientRpc]
         public void TeleportClientRpc(Vector3 feet, float yaw)
         {
-            if (IsOwner && PlayerRig.Instance != null) PlayerRig.Instance.Move.Teleport(feet, yaw);
+            if (!IsOwner || PlayerRig.Instance == null) return;
+            PlayerRig.Instance.Move.Teleport(feet, yaw);
+            if (PlayerView.Instance != null) PlayerView.Instance.Arrived();
         }
     }
 }

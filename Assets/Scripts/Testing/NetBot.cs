@@ -142,6 +142,16 @@ namespace QuietHands.Testing
             yield return new WaitForSecondsRealtime(2);
             hunt.SkipTime();
             yield return Until("Is grabbed by the other player", () => PlayerAvatar.Local.Caught.Value, 12);
+            PlayerAvatar.Local.Respawns.Value = 1;
+            yield return Until("Can come back into the hunt", () => PlayerView.Instance.Told.Contains("HOLD BOTH GRIPS"), 9, () => PlayerView.Instance.Told.Replace('\n', ' '));
+            Check("Watches the monster while waiting", PlayerView.Instance.Watching == Other && PlayerView.Instance.Told.Contains("THE MONSTER"));
+            PlayerRig.Instance.robotLeftGrip = PlayerRig.Instance.robotRightGrip = true;
+            PlayerRig.Instance.robot = true;
+            yield return Until("Is back in the hunt, far from the monster", () => !PlayerAvatar.Local.Caught.Value && Vector3.Distance(PlayerAvatar.Local.HeadAt, Other.HeadAt) > 5, 4, () => Vector3.Distance(PlayerAvatar.Local.HeadAt, Other.HeadAt).ToString("F1") + " m");
+            PlayerRig.Instance.robotLeftGrip = PlayerRig.Instance.robotRightGrip = false;
+            yield return new WaitForSecondsRealtime(.5f);
+            PlayerAvatar.Local.Catch();
+            yield return new WaitForSecondsRealtime(.2f);
             Check("The hunt goes on for the others", hunt.Stage.Value == HuntStage.Hunting && hunt.Left.Value <= 4);
             foreach (var b in hunt.bots) if (b.Playing) b.Catch();
             yield return Until("The monster player wins", () => hunt.Stage.Value == HuntStage.Over && hunt.MonsterWon.Value, 4);
@@ -167,7 +177,9 @@ namespace QuietHands.Testing
             Other.Catch();
             yield return new WaitForSecondsRealtime(1);
             Check("The round goes on while someone is alive", Round.State.Value == Phase.FindFuses && !PlayerAvatar.Local.Caught.Value);
-            yield return new WaitForSecondsRealtime(5);
+            yield return Until("Sees them respawn", () => !Other.Caught.Value && Other.Respawns.Value == 1, 16);
+            yield return Until("They are back in the lobby", () => FacilityPlan.Safe(Other.HeadAt), 3, () => Other.HeadAt.ToString("F1"));
+            yield return new WaitForSecondsRealtime(4);
             // Leave without warning, as if the headset had been switched off.
         }
 
@@ -188,8 +200,7 @@ namespace QuietHands.Testing
             Round.StartRound();
             Round.monster.Rest(); Round.crawler.Rest();
             yield return new WaitForSecondsRealtime(2);
-            foreach (var p in PlayerAvatar.All.Where(p => p != PlayerAvatar.Local).ToList()) p.Catch();
-            yield return new WaitForSecondsRealtime(4);
+            foreach (var p in PlayerAvatar.All.Where(p => p != PlayerAvatar.Local).ToList()) { p.Catch(); yield return new WaitForSecondsRealtime(7); }
             Check("The round goes on for the last one alive", Round.State.Value == Phase.FindFuses);
         }
 
@@ -204,6 +215,15 @@ namespace QuietHands.Testing
                 yield break;
             }
             Check("Sees everyone in the room", PlayerAvatar.All.Count == Crowd, PlayerAvatar.All.Count + " players");
+            yield return Until(() => PlayerAvatar.Local != null && PlayerAvatar.Local.Caught.Value && PlayerView.Instance.Spectating && PlayerView.Instance.Watching != null, 40);
+            if (RoundManager.Alive().Count() == 2)
+            {
+                yield return new WaitForSecondsRealtime(.6f);
+                var first = PlayerView.Instance.Watching;
+                PlayerRig.Instance.robot = PlayerRig.Instance.robotRightTrigger = true;
+                yield return Until("The trigger switches to someone else", () => PlayerView.Instance.Watching != null && PlayerView.Instance.Watching != first, 2);
+                PlayerRig.Instance.robotRightTrigger = false;
+            }
             yield return Until("Is caught and watches the last one alive", () => PlayerAvatar.Local != null && PlayerAvatar.Local.Caught.Value && PlayerView.Instance.Spectating && PlayerView.Instance.Watching != null && !PlayerView.Instance.Watching.Caught.Value, 40);
         }
 
@@ -264,6 +284,8 @@ namespace QuietHands.Testing
             yield return new WaitForSecondsRealtime(.5f);
             Check("They wait for the next round", Other.Caught.Value && Round.State.Value == Phase.FindFuses);
             yield return new WaitForSecondsRealtime(5);
+            Check("They could also join in now", Other.Respawns.Value == RoundManager.RoundRespawns);
+            Other.Respawns.Value = PlayerAvatar.Local.Respawns.Value = 0;
             PlayerAvatar.Local.Catch();
             yield return Until("The round ends", () => Round.State.Value == Phase.Lost, 4);
             yield return Until("Everyone is free in the lobby", () => Round.State.Value == Phase.Lobby && PlayerAvatar.All.All(p => !p.Caught.Value), 12);
@@ -301,7 +323,7 @@ namespace QuietHands.Testing
             yield return Until("The hunt begins", () => hunt.Stage.Value == HuntStage.Hunting, 16);
             for (var end = Time.realtimeSinceStartup + 10; Time.realtimeSinceStartup < end && !Other.Caught.Value;) yield return Reach(Other.HeadAt, false);
             Check("Grabs the other player", Other.Caught.Value);
-            yield return Until("Is told they won as the monster", () => finished && asMonster && won, 8);
+            yield return Until("Is told they won as the monster", () => finished && asMonster && won, 25);
             yield return Until("The lobby comes back", () => hunt.Stage.Value == HuntStage.Off && FacilityPlan.Safe(PlayerRig.Instance.head.position), 12);
             // After the hunt: earning tokens puts the player's own hat back on.
             PlayerAvatar.Local.WearHat(6);
@@ -335,6 +357,12 @@ namespace QuietHands.Testing
             yield return new WaitForSecondsRealtime(.5f);
             var gap = Vector3.Distance(PlayerRig.Instance.head.position, Other.HeadAt);
             Check("The view is close to them", gap < 5.5f, gap.ToString("F1") + " m");
+            yield return Until("Is offered a respawn", () => PlayerView.Instance.Told.Contains("HOLD BOTH GRIPS"), 8, () => PlayerView.Instance.Told.Replace('\n', ' '));
+            rig.robotLeftGrip = rig.robotRightGrip = true;
+            yield return Until("Comes back by holding both grips", () => !PlayerAvatar.Local.Caught.Value && !PlayerView.Instance.Spectating, 4);
+            rig.robotLeftGrip = rig.robotRightGrip = false;
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check("Is in the lobby and stays there", FacilityPlan.Safe(rig.head.position) && !rig.Move.Frozen, rig.head.position.ToString("F1"));
 
             yield return Until("Returns to solo when the host leaves", () => NetworkManager.Singleton.IsHost && PlayerAvatar.All.Count == 1 && Round != null && Round.IsSpawned && Round.State.Value == Phase.Lobby && !GameSession.Instance.Busy, 40, () => GameSession.Instance.Status);
         }

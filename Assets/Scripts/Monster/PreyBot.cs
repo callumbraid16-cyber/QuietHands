@@ -61,6 +61,14 @@ namespace QuietHands
             playing.Value = true;
         }
 
+        /// <summary>Host only: a screech close by makes it bolt.</summary>
+        public void Panic(Vector3 from)
+        {
+            if (halted || !agent.isOnNavMesh) return;
+            RunFrom(from);
+            fleeUntil = Time.time + 3;
+        }
+
         public void Halt()
         {
             halted = true;
