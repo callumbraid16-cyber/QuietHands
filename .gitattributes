@@ -1,0 +1,2 @@
+# Leaves the Unity account details out of the shared copy (set up with: git config filter.nolink.clean)
+ProjectSettings/ProjectSettings.asset filter=nolink

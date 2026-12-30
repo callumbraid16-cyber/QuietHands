@@ -1,0 +1,38 @@
+# Unity makes these again by itself
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+*.csproj
+*.sln
+*.pidb
+*.user
+*.unityproj
+.vs/
+.vscode/
+.idea/
+
+# The finished app goes on the Releases page instead
+/[Bb]uilds/
+*.apk
+*.aab
+*_BackUpThisFolder_ButDontShipItWithGame/
+*_BurstDebugInformation_DoNotShip/
+
+# Working copies
+/Tools/backup-v*/
+/Tools/live/
+/Tools/staging/
+*.blend1
+
+# Never share these
+*.keystore
+*.jks
+*.pem
+.env
+
+# Made by the map builder, and too big for GitHub
+/Assets/Models/FacilityMeshes.asset
+/Assets/Models/FacilityMeshes.asset.meta
